@@ -34,15 +34,21 @@
 </template>
 
 <script setup>
-import { ref, computed, watch, onMounted } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useAppStore } from '@/stores/app'
+import { useAIConfigStore } from '@/stores/aiConfig'
+import { useVocabularyStore } from '@/stores/vocabulary'
 import { StatusBar, Style } from '@capacitor/status-bar'
+import { App } from '@capacitor/app'
 import { Capacitor } from '@capacitor/core'
+import { showToast } from 'vant'
 
 const router = useRouter()
 const route = useRoute()
 const appStore = useAppStore()
+const aiConfigStore = useAIConfigStore()
+const vocabularyStore = useVocabularyStore()
 
 // 当前激活的标签
 const activeTab = ref('home')
@@ -99,8 +105,96 @@ const onTabChange = (name) => {
   appStore.setActiveTab(name)
 }
 
-onMounted(() => {
+// 初始化应用数据
+const initializeApp = async () => {
+  try {
+    // 并行加载所有必要的数据
+    await Promise.all([
+      aiConfigStore.loadConfigs(),
+      aiConfigStore.loadFeatureConfigMap(),
+      vocabularyStore.init()
+    ])
+    
+    // 如果没有AI配置，创建一个默认配置
+    if (aiConfigStore.configs.length === 0) {
+      const defaultConfig = {
+        name: '默认配置',
+        apiBaseUrl: 'https://api.openai.com/v1',
+        apiKey: '',
+        modelName: 'gpt-3.5-turbo',
+        maxTokens: 4096,
+        temperature: 0.7
+      }
+      await aiConfigStore.addConfig(defaultConfig)
+    }
+  } catch (error) {
+    console.error('应用初始化失败:', error)
+  }
+}
+
+// 退出确认计时器
+let exitToast = null
+let backButtonPressCount = 0
+
+// 处理Android返回按钮
+const handleBackButton = () => {
+  // 如果在首页，实现双击退出
+  if (route.path === '/') {
+    backButtonPressCount++
+    
+    if (backButtonPressCount === 1) {
+      // 第一次按返回键，显示提示
+      showToast('再按一次退出应用')
+      
+      // 2秒后重置计数
+      exitToast = setTimeout(() => {
+        backButtonPressCount = 0
+      }, 2000)
+    } else if (backButtonPressCount === 2) {
+      // 第二次按返回键，退出应用
+      if (exitToast) {
+        clearTimeout(exitToast)
+      }
+      App.exitApp()
+    }
+  } else {
+    // 否则返回上一页
+    if (window.history.length > 1) {
+      router.back()
+    } else {
+      // 如果没有历史记录，返回首页
+      router.replace('/')
+    }
+  }
+}
+
+// 添加返回按钮监听
+let backButtonHandler = null
+
+const setupBackButton = () => {
+  if (Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android') {
+    App.addListener('backButton', handleBackButton).then(handler => {
+      backButtonHandler = handler
+    })
+  }
+}
+
+// 移除返回按钮监听
+const removeBackButton = () => {
+  if (backButtonHandler) {
+    backButtonHandler.remove()
+    backButtonHandler = null
+  }
+}
+
+onMounted(async () => {
   setupStatusBar()
+  await initializeApp()
+  setupBackButton()
+})
+
+onUnmounted(() => {
+  removeBackButton()
 })
 </script>
 

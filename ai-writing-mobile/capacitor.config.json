@@ -21,6 +21,9 @@
     "StatusBar": {
       "style": "LIGHT",
       "backgroundColor": "#ffffff"
+    },
+    "App": {
+      "appendUserAgent": "AIWritingMobile/1.0"
     }
   },
   "server": {

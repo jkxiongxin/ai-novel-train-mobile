@@ -1,113 +1,70 @@
 <template>
   <div class="vocabulary-page">
-    <van-nav-bar title="词汇学习" fixed placeholder>
-      <template #right>
-        <van-icon name="search" size="18" @click="showSearchSheet = true" />
-      </template>
-    </van-nav-bar>
+    <van-nav-bar title="词汇库" fixed placeholder />
 
     <!-- Tab 切换 -->
-    <van-tabs v-model:active="activeTab" sticky offset-top="46px" @change="onTabChange">
-      <!-- 词汇库 Tab -->
-      <van-tab title="词汇库" name="library">
-        <div class="tab-content">
-          <!-- 分类筛选 -->
-          <div class="category-filter">
-            <van-tabs v-model:active="vocabularyStore.currentCategory" type="card" @change="onCategoryChange">
-              <van-tab
-                v-for="cat in vocabularyStore.categories"
-                :key="cat.key"
-                :title="cat.name"
-                :name="cat.key"
-              >
-                <template #title>
-                  <van-icon :name="cat.icon" />
-                  <span>{{ cat.name }}</span>
-                </template>
-              </van-tab>
-            </van-tabs>
-          </div>
-
-          <!-- 词汇列表 -->
-          <div class="vocabulary-list">
-            <van-list
-              v-model:loading="loading"
-              :finished="finished"
-              finished-text="没有更多了"
-              @load="onLoad"
-            >
-              <div
-                v-for="word in displayWords"
-                :key="word.id"
-                class="word-card"
-                @click="showWordDetail(word)"
-              >
-                <div class="word-header">
-                  <div class="word-title">
-                    <h3>{{ word.word }}</h3>
-                    <van-tag
-                      :type="getDifficultyType(word.difficulty)"
-                      size="mini"
-                    >
-                      {{ getDifficultyLabel(word.difficulty) }}
-                    </van-tag>
-                  </div>
-                  <van-icon
-                    :name="vocabularyStore.isInWordBook(word.id) ? 'star' : 'star-o'"
-                    :color="vocabularyStore.isInWordBook(word.id) ? '#ff976a' : '#c8c9cc'"
-                    size="20"
-                    @click.stop="toggleWordBook(word)"
-                  />
-                </div>
-                <div class="word-pronunciation">{{ word.pronunciation }}</div>
-                <div class="word-definition">{{ word.definition }}</div>
-                <div class="word-tags">
-                  <van-tag v-for="tag in word.tags" :key="tag" plain size="mini">
-                    {{ tag }}
-                  </van-tag>
-                </div>
-              </div>
-            </van-list>
-          </div>
-        </div>
-      </van-tab>
-
-      <!-- 我的单词本 Tab -->
-      <van-tab title="单词本" name="wordbook">
+    <van-tabs v-model:active="activeTab" sticky offset-top="46px">
+      <!-- 我的词汇 Tab -->
+      <van-tab title="我的词汇" name="vocabulary">
         <div class="tab-content">
           <!-- 统计卡片 -->
           <div class="stats-card">
             <div class="stat-item">
-              <div class="stat-value">{{ vocabularyStore.wordBookStats.total }}</div>
+              <div class="stat-value">{{ vocabularyStore.vocabularyStats.total }}</div>
               <div class="stat-label">总数</div>
             </div>
             <div class="stat-item">
-              <div class="stat-value">{{ vocabularyStore.wordBookStats.mastered }}</div>
-              <div class="stat-label">已掌握</div>
+              <div class="stat-value">{{ vocabularyStore.vocabularyStats.idioms }}</div>
+              <div class="stat-label">成语</div>
             </div>
             <div class="stat-item">
-              <div class="stat-value">{{ vocabularyStore.wordBookStats.learning }}</div>
-              <div class="stat-label">学习中</div>
+              <div class="stat-value">{{ vocabularyStore.vocabularyStats.phrases }}</div>
+              <div class="stat-label">短语</div>
             </div>
             <div class="stat-item">
-              <div class="stat-value">{{ vocabularyStore.wordBookStats.new }}</div>
-              <div class="stat-label">未学习</div>
+              <div class="stat-value">{{ vocabularyStore.vocabularyStats.words }}</div>
+              <div class="stat-label">词语</div>
             </div>
           </div>
 
-          <!-- 单词本列表 -->
-          <div class="wordbook-list">
+          <!-- 搜索和筛选 -->
+          <div class="filter-bar">
+            <van-search
+              v-model="vocabularyStore.searchKeyword"
+              placeholder="搜索词汇"
+              shape="round"
+              :clearable="true"
+            />
+            <div class="filter-tags">
+              <span
+                v-for="type in vocabularyStore.wordTypes"
+                :key="type.key"
+                :class="['filter-tag', { active: vocabularyStore.currentFilter === type.key }]"
+                @click="vocabularyStore.currentFilter = type.key"
+              >
+                {{ type.name }}
+              </span>
+            </div>
+          </div>
+
+          <!-- 词汇列表 -->
+          <div class="vocabulary-list">
             <van-empty
-              v-if="vocabularyStore.myWordBook.length === 0"
-              description="还没有收藏词汇"
+              v-if="vocabularyStore.filteredVocabulary.length === 0"
+              :description="vocabularyStore.vocabulary.length === 0 ? '还没有词汇，去AI词典添加吧' : '没有找到匹配的词汇'"
             >
-              <van-button type="primary" round @click="activeTab = 'library'">
-                去词汇库看看
+              <van-button
+                v-if="vocabularyStore.vocabulary.length === 0"
+                type="primary"
+                round
+                @click="activeTab = 'ai-dictionary'"
+              >
+                去AI词典
               </van-button>
             </van-empty>
 
             <div
-              v-for="word in vocabularyStore.myWordBook"
+              v-for="word in vocabularyStore.filteredVocabulary"
               :key="word.id"
               class="word-card"
               @click="showWordDetail(word)"
@@ -115,143 +72,158 @@
               <div class="word-header">
                 <div class="word-title">
                   <h3>{{ word.word }}</h3>
-                  <van-tag
-                    :type="getMasteryType(vocabularyStore.getWordMastery(word.id))"
-                    size="mini"
-                  >
-                    掌握度 {{ vocabularyStore.getWordMastery(word.id) }}%
+                  <van-tag :type="getTypeTagType(word.type)" size="mini">
+                    {{ getTypeName(word.type) }}
                   </van-tag>
                 </div>
                 <van-icon
-                  name="star"
-                  color="#ff976a"
-                  size="20"
-                  @click.stop="toggleWordBook(word)"
+                  name="delete-o"
+                  color="#ee0a24"
+                  size="18"
+                  @click.stop="confirmDeleteWord(word)"
                 />
               </div>
-              <div class="word-pronunciation">{{ word.pronunciation }}</div>
+              <div v-if="word.pronunciation" class="word-pronunciation">
+          <van-icon name="volume-o" @click.stop="playPronunciation(word.pronunciation)" />
+          {{ word.pronunciation }}
+        </div>
               <div class="word-definition">{{ word.definition }}</div>
-              <div class="word-meta">
-                <span class="added-time">
-                  收藏于 {{ formatDate(word.addedAt) }}
-                </span>
+              <div v-if="word.tags && word.tags.length > 0" class="word-tags">
+                <van-tag v-for="tag in word.tags.slice(0, 3)" :key="tag" plain size="mini">
+                  {{ tag }}
+                </van-tag>
               </div>
             </div>
           </div>
         </div>
       </van-tab>
 
-      <!-- 词汇练习 Tab -->
-      <van-tab title="练习" name="practice">
+      <!-- AI词典 Tab -->
+      <van-tab title="AI词典" name="ai-dictionary">
         <div class="tab-content">
-          <!-- 练习模式选择 -->
-          <div class="practice-modes">
-            <div class="mode-card" @click="startPractice('spelling')">
-              <div class="mode-icon" style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);">
-                <van-icon name="edit" size="28" color="#fff" />
+          <!-- 搜索框 - 按意思查词 -->
+          <div class="ai-search-section">
+            <div class="search-hint">描述你想表达的意思，AI帮你找词</div>
+            <van-field
+              v-model="searchMeaning"
+              type="textarea"
+              placeholder="例如：走得很慢、非常生气、形容人很聪明..."
+              :autosize="{ minHeight: 60, maxHeight: 100 }"
+              class="meaning-input"
+            />
+            
+            <!-- 搜索设置 -->
+            <div class="search-settings">
+              <div class="setting-item" @click="showSearchTypePicker = true">
+                <span class="setting-label">词汇类型</span>
+                <span class="setting-value">{{ getSearchTypeText() }}</span>
+                <van-icon name="arrow" />
               </div>
-              <div class="mode-info">
-                <h3>拼写练习</h3>
-                <p>根据定义写出词汇</p>
-              </div>
-              <van-icon name="arrow" />
-            </div>
-
-            <div class="mode-card" @click="startPractice('meaning')">
-              <div class="mode-icon" style="background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);">
-                <van-icon name="orders-o" size="28" color="#fff" />
-              </div>
-              <div class="mode-info">
-                <h3>词义匹配</h3>
-                <p>选择正确的词义解释</p>
-              </div>
-              <van-icon name="arrow" />
-            </div>
-
-            <div class="mode-card" @click="startPractice('usage')">
-              <div class="mode-icon" style="background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%);">
-                <van-icon name="records" size="28" color="#fff" />
-              </div>
-              <div class="mode-info">
-                <h3>用法练习</h3>
-                <p>在句子中填入合适的词汇</p>
-              </div>
-              <van-icon name="arrow" />
-            </div>
-
-            <div class="mode-card" @click="startPractice('comprehensive')">
-              <div class="mode-icon" style="background: linear-gradient(135deg, #fa709a 0%, #fee140 100%);">
-                <van-icon name="shield-o" size="28" color="#fff" />
-              </div>
-              <div class="mode-info">
-                <h3>综合测试</h3>
-                <p>全面检验词汇掌握情况</p>
-              </div>
-              <van-icon name="arrow" />
-            </div>
-          </div>
-
-          <!-- 最近练习记录 -->
-          <div class="recent-practice">
-            <div class="section-title">最近练习</div>
-            <van-empty v-if="recentPractices.length === 0" description="还没有练习记录" />
-            <div v-else class="practice-records">
-              <div
-                v-for="record in recentPractices"
-                :key="record.id"
-                class="record-item"
-              >
-                <van-icon :name="record.icon" :color="record.color" />
-                <div class="record-info">
-                  <div class="record-title">{{ record.title }}</div>
-                  <div class="record-time">{{ formatDate(record.time) }}</div>
-                </div>
-                <div class="record-score">{{ record.score }}分</div>
+              <div class="setting-item" @click="showCountPicker = true">
+                <span class="setting-label">返回数量</span>
+                <span class="setting-value">{{ searchOptions.count }}个</span>
+                <van-icon name="arrow" />
               </div>
             </div>
-          </div>
-        </div>
-      </van-tab>
-
-      <!-- 写作分析 Tab -->
-      <van-tab title="写作分析" name="analysis">
-        <div class="tab-content">
-          <div class="analysis-intro">
-            <van-icon name="bar-chart-o" size="48" color="#1989fa" />
-            <h3>写作词汇分析</h3>
-            <p>分析你的写作作品，了解词汇使用情况，获得个性化提升建议</p>
-          </div>
-
-          <div class="analysis-actions">
-            <van-button type="primary" block round @click="showUploadSheet = true">
-              <van-icon name="plus" />
-              上传作品进行分析
+            
+            <!-- 快捷选择 -->
+            <div class="quick-select">
+              <div class="quick-title">快捷选择</div>
+              <div class="quick-tags">
+                <van-tag 
+                  v-for="tag in quickSearchTags" 
+                  :key="tag.type"
+                  :type="tag.type === searchOptions.type ? 'primary' : 'default'"
+                  @click="setSearchType(tag.type)"
+                >
+                  {{ tag.text }}
+                </van-tag>
+              </div>
+            </div>
+            
+            <van-button
+              type="primary"
+              block
+              round
+              :loading="searching"
+              @click="searchByMeaning"
+            >
+              <van-icon name="search" />
+              查找词汇
             </van-button>
           </div>
 
-          <!-- 历史分析记录 -->
-          <div class="analysis-history">
-            <div class="section-title">分析记录</div>
-            <van-empty v-if="analysisRecords.length === 0" description="还没有分析记录" />
-            <div v-else class="analysis-list">
-              <div
-                v-for="record in analysisRecords"
-                :key="record.id"
-                class="analysis-card"
-                @click="viewAnalysis(record)"
+          <!-- 搜索历史 -->
+          <div v-if="!searching && searchResults.length === 0 && vocabularyStore.searchHistory.length > 0" class="history-section">
+            <div class="section-header">
+              <span class="section-title">搜索历史</span>
+              <span class="clear-btn" @click="clearHistory">清空</span>
+            </div>
+            <div class="history-tags">
+              <van-tag
+                v-for="item in vocabularyStore.searchHistory"
+                :key="item.id"
+                type="default"
+                size="medium"
+                closeable
+                @click="searchMeaning = item.meaning; searchByMeaning()"
+                @close="vocabularyStore.deleteSearchHistory(item.id)"
               >
-                <div class="analysis-header">
-                  <h4>{{ record.title }}</h4>
-                  <van-tag type="success" size="mini">已完成</van-tag>
+                {{ item.meaning }}
+              </van-tag>
+            </div>
+          </div>
+
+          <!-- 搜索中状态 -->
+          <div v-if="searching" class="searching-status">
+            <van-loading type="spinner" color="#1989fa" />
+            <p>AI 正在查找相关词汇...</p>
+          </div>
+
+          <!-- 搜索结果 -->
+          <div v-if="!searching && searchResults.length > 0" class="search-results">
+            <div class="section-header">
+              <span class="section-title">找到 {{ searchResults.length }} 个相关词汇</span>
+              <van-button type="primary" size="mini" plain @click="addSelectedWords">
+                添加选中
+              </van-button>
+            </div>
+            <div class="results-list">
+              <div
+                v-for="word in searchResults"
+                :key="word.id"
+                class="result-card"
+              >
+                <div class="result-header">
+                  <van-checkbox v-model="word.selected" />
+                  <div class="result-word" @click="showWordDetail(word)">
+                    <span class="word-text">{{ word.word }}</span>
+                    <van-tag :type="getTypeTagType(word.type)" size="mini">
+                      {{ getTypeName(word.type) }}
+                    </van-tag>
+                    <van-tag v-if="vocabularyStore.isWordAdded(word.word)" type="success" size="mini">
+                      已添加
+                    </van-tag>
+                  </div>
                 </div>
-                <div class="analysis-stats">
-                  <span>总字数: {{ record.wordCount }}</span>
-                  <span>词汇多样性: {{ record.diversity }}%</span>
-                  <span>高级词汇: {{ record.advancedWords }}</span>
+                <div class="result-definition">{{ word.definition }}</div>
+                <div v-if="word.example" class="result-example">
+                  <van-icon name="records" size="12" />
+                  {{ word.example }}
                 </div>
-                <div class="analysis-time">{{ formatDate(record.time) }}</div>
+                <div class="result-meta">
+                  <span v-if="word.intensity" class="meta-item">{{ word.intensity }}</span>
+                  <span v-if="word.formality" class="meta-item">{{ word.formality }}</span>
+                </div>
               </div>
             </div>
+          </div>
+
+          <!-- 空状态提示 -->
+          <div v-if="!searching && searchResults.length === 0 && vocabularyStore.searchHistory.length === 0" class="empty-hint">
+            <van-icon name="search" size="48" color="#dcdee0" />
+            <p>输入你想表达的意思</p>
+            <p class="hint-example">例如："走得很慢"、"非常开心"</p>
           </div>
         </div>
       </van-tab>
@@ -267,16 +239,13 @@
       <div v-if="selectedWord" class="word-detail">
         <div class="detail-header">
           <h2>{{ selectedWord.word }}</h2>
-          <van-icon
-            :name="vocabularyStore.isInWordBook(selectedWord.id) ? 'star' : 'star-o'"
-            :color="vocabularyStore.isInWordBook(selectedWord.id) ? '#ff976a' : '#c8c9cc'"
-            size="24"
-            @click="toggleWordBook(selectedWord)"
-          />
+          <van-tag :type="getTypeTagType(selectedWord.type)" size="small">
+            {{ getTypeName(selectedWord.type) }}
+          </van-tag>
         </div>
 
-        <div class="detail-pronunciation">
-          <van-icon name="volume-o" />
+        <div v-if="selectedWord.pronunciation" class="detail-pronunciation">
+          <van-icon name="volume-o" @click="playPronunciation(selectedWord.pronunciation)" />
           {{ selectedWord.pronunciation }}
         </div>
 
@@ -285,217 +254,299 @@
           <p>{{ selectedWord.definition }}</p>
         </div>
 
-        <div class="detail-section">
+        <div v-if="selectedWord.examples && selectedWord.examples.length > 0" class="detail-section">
           <h3>例句</h3>
-          <p class="example-text">{{ selectedWord.example }}</p>
+          <div class="examples-list">
+            <p v-for="(ex, i) in selectedWord.examples" :key="i" class="example-text">
+              {{ ex }}
+            </p>
+          </div>
         </div>
 
-        <div class="detail-section">
+        <div v-if="selectedWord.synonyms && selectedWord.synonyms.length > 0" class="detail-section">
+          <h3>同义词</h3>
+          <div class="detail-tags">
+            <van-tag v-for="syn in selectedWord.synonyms" :key="syn" type="primary" plain>
+              {{ syn }}
+            </van-tag>
+          </div>
+        </div>
+
+        <div v-if="selectedWord.antonyms && selectedWord.antonyms.length > 0" class="detail-section">
+          <h3>反义词</h3>
+          <div class="detail-tags">
+            <van-tag v-for="ant in selectedWord.antonyms" :key="ant" type="danger" plain>
+              {{ ant }}
+            </van-tag>
+          </div>
+        </div>
+
+        <div v-if="selectedWord.usage" class="detail-section">
           <h3>用法说明</h3>
           <p>{{ selectedWord.usage }}</p>
         </div>
 
-        <div class="detail-section">
+        <div v-if="selectedWord.tags && selectedWord.tags.length > 0" class="detail-section">
           <h3>标签</h3>
           <div class="detail-tags">
-            <van-tag v-for="tag in selectedWord.tags" :key="tag" type="primary" plain>
+            <van-tag v-for="tag in selectedWord.tags" :key="tag" plain>
               {{ tag }}
             </van-tag>
           </div>
         </div>
 
-        <div v-if="vocabularyStore.isInWordBook(selectedWord.id)" class="detail-section">
-          <h3>学习进度</h3>
-          <div class="mastery-progress">
-            <van-progress
-              :percentage="vocabularyStore.getWordMastery(selectedWord.id)"
-              :color="getMasteryColor(vocabularyStore.getWordMastery(selectedWord.id))"
-              stroke-width="8"
-            />
-            <span class="mastery-text">
-              掌握度: {{ vocabularyStore.getWordMastery(selectedWord.id) }}%
-            </span>
-          </div>
-        </div>
-
         <div class="detail-actions">
           <van-button
-            v-if="!vocabularyStore.isInWordBook(selectedWord.id)"
+            v-if="!vocabularyStore.isWordAdded(selectedWord.word)"
             type="primary"
             block
             round
-            @click="toggleWordBook(selectedWord)"
+            @click="addWordFromDetail"
           >
-            <van-icon name="star-o" />
-            加入单词本
+            <van-icon name="plus" />
+            添加到词汇库
           </van-button>
           <van-button
             v-else
             type="default"
             block
             round
-            @click="toggleWordBook(selectedWord)"
+            disabled
           >
-            <van-icon name="star" />
-            移出单词本
+            <van-icon name="success" />
+            已添加
           </van-button>
         </div>
       </div>
     </van-popup>
 
-    <!-- 搜索弹窗 -->
+    <!-- 手动添加词汇弹窗 -->
     <van-popup
-      v-model:show="showSearchSheet"
-      position="top"
-      :style="{ height: '100%' }"
-    >
-      <div class="search-panel">
-        <van-nav-bar title="搜索词汇" left-arrow @click-left="showSearchSheet = false" />
-        <van-search
-          v-model="searchKeyword"
-          placeholder="输入词汇或拼音"
-          autofocus
-          @search="onSearch"
-        />
-        <div v-if="searchResults.length > 0" class="search-results">
-          <div
-            v-for="word in searchResults"
-            :key="word.id"
-            class="search-result-item"
-            @click="showWordDetail(word); showSearchSheet = false"
-          >
-            <div class="result-word">{{ word.word }}</div>
-            <div class="result-pronunciation">{{ word.pronunciation }}</div>
-          </div>
-        </div>
-        <van-empty v-else-if="searchKeyword" description="未找到匹配的词汇" />
-      </div>
-    </van-popup>
-
-    <!-- 上传作品弹窗 -->
-    <van-popup
-      v-model:show="showUploadSheet"
+      v-model:show="showAddPopup"
       position="bottom"
       round
       :style="{ height: '60%' }"
     >
-      <div class="upload-panel">
+      <div class="add-word-panel">
         <div class="panel-header">
-          <span class="cancel-btn" @click="showUploadSheet = false">取消</span>
-          <span class="panel-title">上传作品</span>
-          <span class="confirm-btn" @click="startAnalysis">分析</span>
+          <span class="cancel-btn" @click="showAddPopup = false">取消</span>
+          <span class="panel-title">添加词汇</span>
+          <span class="confirm-btn" @click="submitAddWord">添加</span>
         </div>
-        <van-field
-          v-model="uploadTitle"
-          placeholder="作品标题"
-          class="upload-title-input"
-        />
-        <van-field
-          v-model="uploadContent"
-          type="textarea"
-          placeholder="粘贴或输入你的作品内容..."
-          :autosize="{ minHeight: 200 }"
-        />
+        <van-form>
+          <van-field
+            v-model="newWord.word"
+            label="词汇"
+            placeholder="输入词汇"
+            required
+          />
+          <van-field
+            v-model="newWord.type"
+            label="类型"
+            is-link
+            readonly
+            :value="getTypeName(newWord.type)"
+            @click="showTypePicker = true"
+          />
+          <van-field
+            v-model="newWord.pronunciation"
+            label="拼音"
+            placeholder="系统自动识别（可选）"
+            readonly
+            @click="generatePronunciation"
+          >
+            <template #button>
+              <van-button size="mini" type="primary" plain @click="generatePronunciation">
+                自动识别
+              </van-button>
+            </template>
+          </van-field>
+          <van-field
+            v-model="newWord.definition"
+            label="释义"
+            type="textarea"
+            placeholder="输入释义"
+            required
+            :autosize="{ minHeight: 60 }"
+          />
+          <van-field
+            v-model="newWord.exampleText"
+            label="例句"
+            type="textarea"
+            placeholder="输入例句（可选）"
+            :autosize="{ minHeight: 40 }"
+          />
+        </van-form>
       </div>
     </van-popup>
+
+    <!-- 类型选择器 -->
+    <van-popup v-model:show="showTypePicker" position="bottom" round>
+      <van-picker
+        :columns="typePickerColumns"
+        @confirm="onTypeConfirm"
+        @cancel="showTypePicker = false"
+      />
+    </van-popup>
+
+    <!-- 搜索类型选择器 -->
+    <van-popup v-model:show="showSearchTypePicker" position="bottom" round>
+      <van-picker
+        :columns="searchTypeColumns"
+        @confirm="onSearchTypeConfirm"
+        @cancel="showSearchTypePicker = false"
+      />
+    </van-popup>
+
+    <!-- 数量选择器 -->
+    <van-popup v-model:show="showCountPicker" position="bottom" round>
+      <van-picker
+        :columns="countColumns"
+        @confirm="onCountConfirm"
+        @cancel="showCountPicker = false"
+      />
+    </van-popup>
+
+    <!-- 底部添加按钮 -->
+    <div class="float-add-btn" @click="showAddPopup = true">
+      <van-icon name="plus" size="24" color="#fff" />
+    </div>
   </div>
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, onMounted } from 'vue'
 import { useVocabularyStore } from '@/stores/vocabulary'
-import { showToast, showSuccessToast, showLoadingToast, closeToast } from 'vant'
+import { showToast, showSuccessToast, showConfirmDialog } from 'vant'
+import { searchWordsByMeaning } from '@/utils/aiVocabularyService'
+import { Capacitor } from '@capacitor/core'
 
 const vocabularyStore = useVocabularyStore()
 
 // Tab 状态
-const activeTab = ref('library')
-
-// 词汇列表状态
-const loading = ref(false)
-const finished = ref(false)
-const displayWords = ref([])
+const activeTab = ref('vocabulary')
 
 // 弹窗状态
 const showDetailPopup = ref(false)
-const showSearchSheet = ref(false)
-const showUploadSheet = ref(false)
+const showAddPopup = ref(false)
+const showTypePicker = ref(false)
+const showSearchTypePicker = ref(false)
+const showCountPicker = ref(false)
 
 // 选中的词汇
 const selectedWord = ref(null)
 
-// 搜索
-const searchKeyword = ref('')
+// AI 搜索
+const searchMeaning = ref('')
+const searching = ref(false)
 const searchResults = ref([])
 
-// 上传分析
-const uploadTitle = ref('')
-const uploadContent = ref('')
+// 搜索选项
+const searchOptions = ref({
+  type: 'all',      // all, idiom, phrase, word
+  count: 10         // 返回数量
+})
 
-// 练习记录（模拟数据）
-const recentPractices = ref([
-  {
-    id: 1,
-    title: '拼写练习',
-    icon: 'edit',
-    color: '#667eea',
-    score: 85,
-    time: Date.now() - 86400000
-  },
-  {
-    id: 2,
-    title: '词义匹配',
-    icon: 'orders-o',
-    color: '#f093fb',
-    score: 92,
-    time: Date.now() - 172800000
-  }
-])
+// 搜索类型选择器
+const searchTypeColumns = [
+  { text: '全部类型', value: 'all' },
+  { text: '成语', value: 'idiom' },
+  { text: '短语', value: 'phrase' },
+  { text: '词语', value: 'word' }
+]
 
-// 分析记录（模拟数据）
-const analysisRecords = ref([
-  {
-    id: 1,
-    title: '我的暑假生活',
-    wordCount: 523,
-    diversity: 78,
-    advancedWords: 15,
-    time: Date.now() - 259200000
-  }
-])
+// 数量选择器
+const countColumns = [
+  { text: '5个', value: 5 },
+  { text: '10个', value: 10 },
+  { text: '15个', value: 15 },
+  { text: '20个', value: 20 },
+  { text: '30个', value: 30 }
+]
+
+// 快捷搜索标签
+const quickSearchTags = [
+  { text: '全部', type: 'all' },
+  { text: '成语', type: 'idiom' },
+  { text: '短语', type: 'phrase' },
+  { text: '词语', type: 'word' }
+]
+
+// 新词汇表单
+const newWord = ref({
+  word: '',
+  type: 'word',
+  pronunciation: '',
+  definition: '',
+  exampleText: ''
+})
+
+// 类型选择器
+const typePickerColumns = [
+  { text: '成语', value: 'idiom' },
+  { text: '短语', value: 'phrase' },
+  { text: '词语', value: 'word' }
+]
 
 // 初始化
 onMounted(async () => {
   await vocabularyStore.init()
-  loadVocabularyList()
 })
 
-// 加载词汇列表
-const loadVocabularyList = () => {
-  loading.value = true
-  setTimeout(() => {
-    displayWords.value = vocabularyStore.getVocabularyByCategory
-    loading.value = false
-    finished.value = true
-  }, 500)
+// 按意思搜索词汇
+const searchByMeaning = async () => {
+  if (!searchMeaning.value.trim()) {
+    showToast('请输入你想表达的意思')
+    return
+  }
+
+  searching.value = true
+  searchResults.value = []
+
+  try {
+    // 添加到搜索历史
+    await vocabularyStore.addSearchHistory(searchMeaning.value.trim())
+    
+    // 构建搜索选项
+    const options = {
+      count: searchOptions.value.count,
+      includeIdioms: searchOptions.value.type === 'all' || searchOptions.value.type === 'idiom',
+      includePhrases: searchOptions.value.type === 'all' || searchOptions.value.type === 'phrase',
+      includeWords: searchOptions.value.type === 'all' || searchOptions.value.type === 'word',
+      type: searchOptions.value.type
+    }
+    
+    // 调用 AI 搜索
+    const results = await searchWordsByMeaning(searchMeaning.value.trim(), options)
+    searchResults.value = results.map(r => ({ ...r, selected: false }))
+  } catch (error) {
+    console.error('搜索失败:', error)
+    showToast('搜索失败，请检查 AI 配置')
+  } finally {
+    searching.value = false
+  }
 }
 
-// 列表加载更多
-const onLoad = () => {
-  // 在实际应用中这里会加载更多数据
-  finished.value = true
-}
+// 添加选中的词汇
+const addSelectedWords = async () => {
+  const selected = searchResults.value.filter(w => w.selected && !vocabularyStore.isWordAdded(w.word))
+  
+  if (selected.length === 0) {
+    showToast('请选择要添加的词汇')
+    return
+  }
 
-// Tab 切换
-const onTabChange = (name) => {
-  console.log('切换到', name)
-}
-
-// 分类切换
-const onCategoryChange = () => {
-  displayWords.value = []
-  finished.value = false
-  loadVocabularyList()
+  const results = await vocabularyStore.addWords(selected)
+  const successCount = results.filter(r => r.success).length
+  
+  if (successCount > 0) {
+    showSuccessToast(`成功添加 ${successCount} 个词汇`)
+    // 更新选中状态
+    searchResults.value = searchResults.value.map(w => ({
+      ...w,
+      selected: false
+    }))
+  }
 }
 
 // 显示词汇详情
@@ -504,121 +555,209 @@ const showWordDetail = (word) => {
   showDetailPopup.value = true
 }
 
-// 切换单词本状态
-const toggleWordBook = async (word) => {
-  if (vocabularyStore.isInWordBook(word.id)) {
-    await vocabularyStore.removeFromWordBook(word.id)
-    showToast('已移出单词本')
+// 从详情页添加词汇
+const addWordFromDetail = async () => {
+  if (!selectedWord.value) return
+  
+  const result = await vocabularyStore.addWord(selectedWord.value)
+  if (result.success) {
+    showSuccessToast('添加成功')
   } else {
-    const success = await vocabularyStore.addToWordBook(word)
-    if (success) {
-      showSuccessToast('已加入单词本')
-    } else {
-      showToast('该词已在单词本中')
+    showToast(result.message)
+  }
+}
+
+// 确认删除词汇
+const confirmDeleteWord = (word) => {
+  showConfirmDialog({
+    title: '删除词汇',
+    message: `确定要删除「${word.word}」吗？`
+  }).then(async () => {
+    await vocabularyStore.deleteWord(word.id)
+    showSuccessToast('已删除')
+  }).catch(() => {})
+}
+
+// 清空搜索历史
+const clearHistory = () => {
+  showConfirmDialog({
+    title: '清空历史',
+    message: '确定要清空搜索历史吗？'
+  }).then(async () => {
+    await vocabularyStore.clearSearchHistory()
+  }).catch(() => {})
+}
+
+// 生成拼音（简单实现）
+const generatePronunciation = async () => {
+  if (!newWord.value.word.trim()) {
+    showToast('请先输入词汇')
+    return
+  }
+  
+  try {
+    // 使用AI生成拼音
+    const prompt = `请为以下中文词汇生成拼音，只返回拼音，不要其他内容：${newWord.value.word}`
+    
+    // 调用AI服务
+    const { callAI } = await import('@/utils/aiService')
+    const pronunciation = await callAI('dictionary_search', [
+      { role: 'user', content: prompt }
+    ])
+    
+    // 清理返回结果，只保留拼音
+    const cleanPronunciation = pronunciation.replace(/[^\s\w\u4e00-\u9fa5]/g, '').trim()
+    newWord.value.pronunciation = cleanPronunciation || pronunciation.trim()
+    
+    if (newWord.value.pronunciation) {
+      showToast('拼音已生成')
+    }
+  } catch (error) {
+    console.error('生成拼音失败:', error)
+    showToast('生成拼音失败，请手动输入')
+    // 允许手动输入
+    newWord.value.pronunciation = ''
+  }
+}
+
+// 手动添加词汇
+const submitAddWord = async () => {
+  if (!newWord.value.word.trim()) {
+    showToast('请输入词汇')
+    return
+  }
+  if (!newWord.value.definition.trim()) {
+    showToast('请输入释义')
+    return
+  }
+
+  const wordData = {
+    ...newWord.value,
+    examples: newWord.value.exampleText ? [newWord.value.exampleText] : [],
+    source: 'manual'
+  }
+  
+  // 如果没有拼音，尝试自动生成
+  if (!wordData.pronunciation && wordData.word) {
+    try {
+      const prompt = `请为以下中文词汇生成拼音，只返回拼音，不要其他内容：${wordData.word}`
+      const { callAI } = await import('@/utils/aiService')
+      const pronunciation = await callAI('dictionary_search', [
+        { role: 'user', content: prompt }
+      ])
+      
+      const cleanPronunciation = pronunciation.replace(/[^\s\w\u4e00-\u9fa5]/g, '').trim()
+      wordData.pronunciation = cleanPronunciation || pronunciation.trim()
+    } catch (error) {
+      console.error('自动生成拼音失败:', error)
+      // 拼音生成失败不影响词汇添加
     }
   }
-}
-
-// 搜索
-const onSearch = () => {
-  if (!searchKeyword.value.trim()) {
-    searchResults.value = []
-    return
-  }
-
-  const keyword = searchKeyword.value.toLowerCase()
-  searchResults.value = vocabularyStore.systemVocabulary.filter(
-    word =>
-      word.word.toLowerCase().includes(keyword) ||
-      word.pronunciation.toLowerCase().includes(keyword) ||
-      word.definition.toLowerCase().includes(keyword)
-  )
-}
-
-// 开始练习
-const startPractice = (mode) => {
-  if (vocabularyStore.myWordBook.length === 0) {
-    showToast('请先收藏一些词汇')
-    return
-  }
-  showToast(`${getModeTitle(mode)}功能开发中`)
-}
-
-const getModeTitle = (mode) => {
-  const titles = {
-    spelling: '拼写练习',
-    meaning: '词义匹配',
-    usage: '用法练习',
-    comprehensive: '综合测试'
-  }
-  return titles[mode]
-}
-
-// 开始分析
-const startAnalysis = () => {
-  if (!uploadTitle.value.trim() || !uploadContent.value.trim()) {
-    showToast('请填写标题和内容')
-    return
-  }
-
-  showLoadingToast({
-    message: '分析中...',
-    forbidClick: true,
-    duration: 2000
-  })
-
-  setTimeout(() => {
-    closeToast()
-    showSuccessToast('分析完成')
-    showUploadSheet.value = false
-    uploadTitle.value = ''
-    uploadContent.value = ''
-  }, 2000)
-}
-
-// 查看分析结果
-const viewAnalysis = (record) => {
-  showToast('查看详细分析功能开发中')
-}
-
-// 难度标签
-const getDifficultyType = (difficulty) => {
-  const types = { easy: 'success', medium: 'warning', hard: 'danger' }
-  return types[difficulty] || 'default'
-}
-
-const getDifficultyLabel = (difficulty) => {
-  const labels = { easy: '简单', medium: '中等', hard: '困难' }
-  return labels[difficulty] || '未知'
-}
-
-// 掌握度标签
-const getMasteryType = (mastery) => {
-  if (mastery >= 80) return 'success'
-  if (mastery >= 50) return 'warning'
-  return 'danger'
-}
-
-const getMasteryColor = (mastery) => {
-  if (mastery >= 80) return '#07c160'
-  if (mastery >= 50) return '#ff976a'
-  return '#ee0a24'
-}
-
-// 格式化日期
-const formatDate = (timestamp) => {
-  const date = new Date(timestamp)
-  const now = new Date()
-  const diff = now - date
-
-  if (diff < 86400000) {
-    return '今天'
-  } else if (diff < 172800000) {
-    return '昨天'
-  } else if (diff < 604800000) {
-    return Math.floor(diff / 86400000) + '天前'
+  
+  const result = await vocabularyStore.addWord(wordData)
+  if (result.success) {
+    showSuccessToast('添加成功')
+    showAddPopup.value = false
+    // 重置表单
+    newWord.value = {
+      word: '',
+      type: 'word',
+      pronunciation: '',
+      definition: '',
+      exampleText: ''
+    }
   } else {
-    return `${date.getMonth() + 1}月${date.getDate()}日`
+    showToast(result.message)
+  }
+}
+
+// 类型选择确认
+const onTypeConfirm = ({ selectedOptions }) => {
+  newWord.value.type = selectedOptions[0].value
+  showTypePicker.value = false
+}
+
+// 获取类型名称
+const getTypeName = (type) => {
+  const names = { idiom: '成语', phrase: '短语', word: '词语' }
+  return names[type] || '词语'
+}
+
+// 获取类型标签样式
+const getTypeTagType = (type) => {
+  const types = { idiom: 'warning', phrase: 'primary', word: 'success' }
+  return types[type] || 'default'
+}
+
+// 获取搜索类型文本
+const getSearchTypeText = () => {
+  const type = searchOptions.value.type
+  const texts = {
+    all: '全部类型',
+    idiom: '成语',
+    phrase: '短语',
+    word: '词语'
+  }
+  return texts[type] || '全部类型'
+}
+
+// 设置搜索类型
+const setSearchType = (type) => {
+  searchOptions.value.type = type
+}
+
+// 搜索类型选择确认
+const onSearchTypeConfirm = ({ selectedOptions }) => {
+  searchOptions.value.type = selectedOptions[0].value
+  showSearchTypePicker.value = false
+}
+
+// 数量选择确认
+const onCountConfirm = ({ selectedOptions }) => {
+  searchOptions.value.count = selectedOptions[0].value
+  showCountPicker.value = false
+}
+
+// 朗读拼音
+const playPronunciation = async (pronunciation) => {
+  if (!pronunciation) {
+    showToast('没有可朗读的拼音')
+    return
+  }
+
+  try {
+    if (Capacitor.isNativePlatform()) {
+      // 在原生平台上使用TTS插件
+      const { TextToSpeech } = await import('@capacitor-community/text-to-speech')
+      
+      await TextToSpeech.speak({
+        text: pronunciation,
+        lang: 'zh-CN',
+        rate: 0.8,
+        pitch: 1.0
+      })
+    } else if ('speechSynthesis' in window) {
+      // 在Web上使用Web Speech API
+      // 取消之前的朗读
+      window.speechSynthesis.cancel()
+      
+      // 创建朗读实例
+      const utterance = new SpeechSynthesisUtterance(pronunciation)
+      
+      // 设置语言为中文
+      utterance.lang = 'zh-CN'
+      utterance.rate = 0.8 // 稍微慢一点
+      utterance.pitch = 1.0
+      utterance.volume = 1.0
+      
+      // 开始朗读
+      window.speechSynthesis.speak(utterance)
+    } else {
+      showToast('当前环境不支持语音朗读')
+    }
+  } catch (error) {
+    console.error('朗读失败:', error)
+    showToast('朗读失败')
   }
 }
 </script>
@@ -627,22 +766,72 @@ const formatDate = (timestamp) => {
 .vocabulary-page {
   min-height: 100vh;
   background-color: #f7f8fa;
+  padding-bottom: 80px;
 }
 
 .tab-content {
   padding: 16px;
-  padding-bottom: 60px;
 }
 
-/* 分类筛选 */
-.category-filter {
-  margin: -16px -16px 16px;
+/* 统计卡片 */
+.stats-card {
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  border-radius: 12px;
+  padding: 20px;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 16px;
+  margin-bottom: 16px;
+  color: white;
+  box-shadow: 0 4px 12px rgba(102, 126, 234, 0.4);
+}
+
+.stat-item {
+  text-align: center;
+}
+
+.stat-value {
+  font-size: 24px;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.stat-label {
+  font-size: 12px;
+  opacity: 0.9;
+}
+
+/* 筛选栏 */
+.filter-bar {
+  margin-bottom: 16px;
+}
+
+.filter-tags {
+  display: flex;
+  gap: 12px;
+  margin-top: 12px;
+  padding: 0 4px;
+}
+
+.filter-tag {
+  padding: 6px 16px;
+  border-radius: 16px;
+  font-size: 13px;
+  color: #646566;
   background: white;
+  border: 1px solid #ebedf0;
+  transition: all 0.3s ease;
 }
 
-/* 词汇列表 */
+.filter-tag.active {
+  color: white;
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  border-color: #667eea;
+}
+
+/* 词汇卡片 */
 .vocabulary-list {
-  margin: -8px -16px 0;
+  margin: 0 -16px;
   padding: 0 16px;
 }
 
@@ -681,7 +870,7 @@ const formatDate = (timestamp) => {
 
 .word-pronunciation {
   font-size: 13px;
-  color: #969799;
+  color: #1989fa;
   margin-bottom: 8px;
 }
 
@@ -689,7 +878,7 @@ const formatDate = (timestamp) => {
   font-size: 14px;
   color: #646566;
   line-height: 1.6;
-  margin-bottom: 12px;
+  margin-bottom: 8px;
 }
 
 .word-tags {
@@ -698,221 +887,215 @@ const formatDate = (timestamp) => {
   flex-wrap: wrap;
 }
 
-.word-meta {
-  margin-top: 8px;
-  padding-top: 8px;
-  border-top: 1px solid #ebedf0;
-}
-
-.added-time {
-  font-size: 12px;
-  color: #969799;
-}
-
-/* 统计卡片 */
-.stats-card {
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-  border-radius: 12px;
-  padding: 20px;
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 16px;
-  margin-bottom: 16px;
-  color: white;
-  box-shadow: 0 4px 12px rgba(102, 126, 234, 0.4);
-}
-
-.stat-item {
-  text-align: center;
-}
-
-.stat-value {
-  font-size: 24px;
-  font-weight: 600;
-  margin-bottom: 4px;
-}
-
-.stat-label {
-  font-size: 12px;
-  opacity: 0.9;
-}
-
-/* 单词本列表 */
-.wordbook-list {
-  margin: 0 -16px;
-  padding: 0 16px;
-}
-
-/* 练习模式 */
-.practice-modes {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  margin-bottom: 24px;
-}
-
-.mode-card {
+/* AI 搜索区域 */
+.ai-search-section {
   background: white;
   border-radius: 12px;
   padding: 16px;
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
-  transition: all 0.3s ease;
+  margin-bottom: 16px;
 }
 
-.mode-card:active {
-  transform: scale(0.98);
-}
-
-.mode-icon {
-  width: 56px;
-  height: 56px;
-  border-radius: 12px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.mode-info {
-  flex: 1;
-}
-
-.mode-info h3 {
-  font-size: 16px;
-  font-weight: 600;
-  color: #323233;
-  margin: 0 0 4px 0;
-}
-
-.mode-info p {
-  font-size: 13px;
-  color: #969799;
-  margin: 0;
-}
-
-/* 最近练习 */
-.recent-practice {
-  margin-top: 24px;
-}
-
-.section-title {
-  font-size: 16px;
-  font-weight: 600;
-  color: #323233;
+.search-hint {
+  font-size: 14px;
+  color: #646566;
   margin-bottom: 12px;
 }
 
-.practice-records {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
+.meaning-input {
+  margin-bottom: 12px;
+  background: #f7f8fa;
+  border-radius: 8px;
 }
 
-.record-item {
+/* 搜索历史 */
+.history-section {
   background: white;
   border-radius: 12px;
   padding: 16px;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+  margin-bottom: 16px;
 }
 
-.record-info {
-  flex: 1;
-}
-
-.record-title {
-  font-size: 14px;
-  font-weight: 500;
-  color: #323233;
-  margin-bottom: 4px;
-}
-
-.record-time {
-  font-size: 12px;
-  color: #969799;
-}
-
-.record-score {
-  font-size: 18px;
-  font-weight: 600;
-  color: #1989fa;
-}
-
-/* 写作分析 */
-.analysis-intro {
-  text-align: center;
-  padding: 40px 20px;
-}
-
-.analysis-intro h3 {
-  font-size: 18px;
-  font-weight: 600;
-  color: #323233;
-  margin: 16px 0 8px;
-}
-
-.analysis-intro p {
-  font-size: 14px;
-  color: #969799;
-  line-height: 1.6;
-}
-
-.analysis-actions {
-  margin-bottom: 24px;
-}
-
-.analysis-history {
-  margin-top: 24px;
-}
-
-.analysis-list {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.analysis-card {
-  background: white;
-  border-radius: 12px;
-  padding: 16px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
-  transition: all 0.3s ease;
-}
-
-.analysis-card:active {
-  transform: scale(0.98);
-}
-
-.analysis-header {
+.section-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
   margin-bottom: 12px;
 }
 
-.analysis-header h4 {
-  font-size: 16px;
+.section-title {
+  font-size: 14px;
   font-weight: 600;
   color: #323233;
-  margin: 0;
 }
 
-.analysis-stats {
-  display: flex;
-  gap: 16px;
+.clear-btn {
   font-size: 13px;
+  color: #969799;
+}
+
+.history-tags {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* 搜索状态 */
+.searching-status {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 60px 0;
+  gap: 16px;
+  color: #969799;
+}
+
+/* 搜索设置 */
+.search-settings {
+  margin: 16px 0;
+  background: white;
+  border-radius: 8px;
+  padding: 4px 0;
+}
+
+.setting-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  cursor: pointer;
+  transition: background-color 0.3s;
+}
+
+.setting-item:active {
+  background-color: #f2f3f5;
+}
+
+.setting-item:not(:last-child) {
+  border-bottom: 1px solid #ebedf0;
+}
+
+.setting-label {
+  font-size: 14px;
+  color: #323233;
+}
+
+.setting-value {
+  font-size: 14px;
+  color: #969799;
+  margin-right: 4px;
+}
+
+/* 快捷选择 */
+.quick-select {
+  margin: 16px 0;
+}
+
+.quick-title {
+  font-size: 14px;
   color: #646566;
   margin-bottom: 8px;
 }
 
-.analysis-time {
+.quick-tags {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.quick-tags .van-tag {
+  cursor: pointer;
+}
+
+/* 搜索结果 */
+.search-results {
+  background: white;
+  border-radius: 12px;
+  padding: 16px;
+}
+
+.results-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.result-card {
+  background: #f7f8fa;
+  border-radius: 8px;
+  padding: 12px;
+}
+
+.result-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.result-word {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.word-text {
+  font-size: 16px;
+  font-weight: 600;
+  color: #323233;
+}
+
+.result-definition {
+  font-size: 14px;
+  color: #646566;
+  line-height: 1.5;
+  margin-bottom: 8px;
+  padding-left: 32px;
+}
+
+.result-example {
+  font-size: 13px;
+  color: #969799;
+  padding-left: 32px;
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+.result-meta {
+  display: flex;
+  gap: 8px;
+  padding-left: 32px;
+}
+
+.meta-item {
   font-size: 12px;
   color: #969799;
+  padding: 2px 8px;
+  background: white;
+  border-radius: 4px;
+}
+
+/* 空状态提示 */
+.empty-hint {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 60px 0;
+  color: #969799;
+}
+
+.empty-hint p {
+  margin: 8px 0 0;
+  font-size: 14px;
+}
+
+.hint-example {
+  font-size: 12px;
+  color: #c8c9cc;
 }
 
 /* 词汇详情 */
@@ -924,8 +1107,8 @@ const formatDate = (timestamp) => {
 
 .detail-header {
   display: flex;
-  justify-content: space-between;
   align-items: center;
+  gap: 12px;
   margin-bottom: 16px;
 }
 
@@ -946,7 +1129,7 @@ const formatDate = (timestamp) => {
 }
 
 .detail-section {
-  margin-bottom: 24px;
+  margin-bottom: 20px;
 }
 
 .detail-section h3 {
@@ -963,11 +1146,18 @@ const formatDate = (timestamp) => {
   margin: 0;
 }
 
+.examples-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
 .example-text {
   background: #f7f8fa;
   padding: 12px;
   border-radius: 8px;
   border-left: 3px solid #1989fa;
+  font-size: 14px;
 }
 
 .detail-tags {
@@ -976,62 +1166,14 @@ const formatDate = (timestamp) => {
   flex-wrap: wrap;
 }
 
-.mastery-progress {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.mastery-text {
-  font-size: 14px;
-  color: #646566;
-  text-align: center;
-}
-
 .detail-actions {
   margin-top: 24px;
 }
 
-/* 搜索面板 */
-.search-panel {
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  background: #f7f8fa;
-}
-
-.search-results {
-  flex: 1;
-  overflow-y: auto;
-  padding: 16px;
-}
-
-.search-result-item {
-  background: white;
-  border-radius: 12px;
-  padding: 16px;
-  margin-bottom: 12px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
-}
-
-.result-word {
-  font-size: 18px;
-  font-weight: 600;
-  color: #323233;
-  margin-bottom: 4px;
-}
-
-.result-pronunciation {
-  font-size: 13px;
-  color: #969799;
-}
-
-/* 上传面板 */
-.upload-panel {
+/* 添加词汇面板 */
+.add-word-panel {
   padding: 16px;
   height: 100%;
-  display: flex;
-  flex-direction: column;
 }
 
 .panel-header {
@@ -1060,7 +1202,24 @@ const formatDate = (timestamp) => {
   font-weight: 600;
 }
 
-.upload-title-input {
-  margin-bottom: 12px;
+/* 浮动添加按钮 */
+.float-add-btn {
+  position: fixed;
+  right: 20px;
+  bottom: 80px;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4px 12px rgba(102, 126, 234, 0.4);
+  z-index: 100;
+  transition: all 0.3s ease;
+}
+
+.float-add-btn:active {
+  transform: scale(0.9);
 }
 </style>
