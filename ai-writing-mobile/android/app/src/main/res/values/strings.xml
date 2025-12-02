@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">AI写作训练</string>
+    <string name="title_activity_main">AI写作训练</string>
+    <string name="package_name">com.aiwriting.mobile</string>
+    <string name="custom_url_scheme">com.aiwriting.mobile</string>
+</resources>
