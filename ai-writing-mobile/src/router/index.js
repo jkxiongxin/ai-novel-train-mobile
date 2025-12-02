@@ -44,6 +44,30 @@ const routes = [
     meta: { title: '词汇', showTabbar: true }
   },
   {
+    path: '/vocabulary/practice-hub',
+    name: 'VocabularyPracticeHub',
+    component: () => import('@/views/vocabulary/PracticeHub.vue'),
+    meta: { title: '词汇练习', showTabbar: false }
+  },
+  {
+    path: '/vocabulary/practice',
+    name: 'VocabularyPractice',
+    component: () => import('@/views/vocabulary/Practice.vue'),
+    meta: { title: '练习', showTabbar: false }
+  },
+  {
+    path: '/vocabulary/practice/result/:id',
+    name: 'VocabularyPracticeResult',
+    component: () => import('@/views/vocabulary/PracticeResult.vue'),
+    meta: { title: '练习结果', showTabbar: false }
+  },
+  {
+    path: '/vocabulary/practice-stats',
+    name: 'VocabularyPracticeStats',
+    component: () => import('@/views/vocabulary/PracticeStats.vue'),
+    meta: { title: '学习统计', showTabbar: false }
+  },
+  {
     path: '/statistics',
     name: 'Statistics',
     component: () => import('@/views/statistics/Index.vue'),

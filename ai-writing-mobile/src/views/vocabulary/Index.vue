@@ -1,29 +1,42 @@
 <template>
   <div class="vocabulary-page">
-    <van-nav-bar title="词汇库" fixed placeholder />
+    <van-nav-bar title="词汇库" fixed placeholder>
+      <template #right>
+        <van-icon name="notes-o" size="22" @click="goToPractice" />
+      </template>
+    </van-nav-bar>
 
     <!-- Tab 切换 -->
     <van-tabs v-model:active="activeTab" sticky offset-top="46px">
       <!-- 我的词汇 Tab -->
       <van-tab title="我的词汇" name="vocabulary">
         <div class="tab-content">
-          <!-- 统计卡片 -->
-          <div class="stats-card">
-            <div class="stat-item">
-              <div class="stat-value">{{ vocabularyStore.vocabularyStats.total }}</div>
-              <div class="stat-label">总数</div>
+          <!-- 统计卡片 - 增加练习入口 -->
+          <div class="stats-card" @click="goToPractice">
+            <div class="stats-main">
+              <div class="stat-item">
+                <div class="stat-value">{{ vocabularyStore.vocabularyStats.total }}</div>
+                <div class="stat-label">总数</div>
+              </div>
+              <div class="stat-item">
+                <div class="stat-value">{{ vocabularyStore.vocabularyStats.idioms }}</div>
+                <div class="stat-label">成语</div>
+              </div>
+              <div class="stat-item">
+                <div class="stat-value">{{ vocabularyStore.vocabularyStats.phrases }}</div>
+                <div class="stat-label">短语</div>
+              </div>
+              <div class="stat-item">
+                <div class="stat-value">{{ vocabularyStore.vocabularyStats.words }}</div>
+                <div class="stat-label">词语</div>
+              </div>
             </div>
-            <div class="stat-item">
-              <div class="stat-value">{{ vocabularyStore.vocabularyStats.idioms }}</div>
-              <div class="stat-label">成语</div>
-            </div>
-            <div class="stat-item">
-              <div class="stat-value">{{ vocabularyStore.vocabularyStats.phrases }}</div>
-              <div class="stat-label">短语</div>
-            </div>
-            <div class="stat-item">
-              <div class="stat-value">{{ vocabularyStore.vocabularyStats.words }}</div>
-              <div class="stat-label">词语</div>
+            <div class="practice-entry">
+              <div class="practice-info">
+                <span class="practice-label">开始练习</span>
+                <span class="practice-hint">{{ vocabularyStore.practiceStats.needReview > 0 ? `${vocabularyStore.practiceStats.needReview}个词汇待复习` : '巩固你的词汇' }}</span>
+              </div>
+              <van-icon name="arrow" color="rgba(255,255,255,0.8)" />
             </div>
           </div>
 
@@ -184,9 +197,14 @@
           <div v-if="!searching && searchResults.length > 0" class="search-results">
             <div class="section-header">
               <span class="section-title">找到 {{ searchResults.length }} 个相关词汇</span>
-              <van-button type="primary" size="mini" plain @click="addSelectedWords">
-                添加选中
-              </van-button>
+              <div class="button-group">
+                <van-button type="primary" size="mini" plain @click="addAllWords">
+                  一键添加全部
+                </van-button>
+                <van-button type="primary" size="mini" plain @click="addSelectedWords">
+                  添加选中
+                </van-button>
+              </div>
             </div>
             <div class="results-list">
               <div
@@ -416,15 +434,22 @@
 
 <script setup>
 import { ref, onMounted } from 'vue'
+import { useRouter } from 'vue-router'
 import { useVocabularyStore } from '@/stores/vocabulary'
 import { showToast, showSuccessToast, showConfirmDialog } from 'vant'
 import { searchWordsByMeaning } from '@/utils/aiVocabularyService'
 import { Capacitor } from '@capacitor/core'
 
+const router = useRouter()
 const vocabularyStore = useVocabularyStore()
 
 // Tab 状态
 const activeTab = ref('vocabulary')
+
+// 跳转到练习页面
+const goToPractice = () => {
+  router.push('/vocabulary/practice-hub')
+}
 
 // 弹窗状态
 const showDetailPopup = ref(false)
@@ -457,7 +482,10 @@ const searchTypeColumns = [
 
 // 数量选择器
 const countColumns = [
+  { text: '1个', value: 1 },
+  { text: '3个', value: 3 },
   { text: '5个', value: 5 },
+  { text: '8个', value: 8 },
   { text: '10个', value: 10 },
   { text: '15个', value: 15 },
   { text: '20个', value: 20 },
@@ -546,6 +574,23 @@ const addSelectedWords = async () => {
       ...w,
       selected: false
     }))
+  }
+}
+
+// 一键添加全部词汇
+const addAllWords = async () => {
+  const unaddedWords = searchResults.value.filter(w => !vocabularyStore.isWordAdded(w.word))
+  
+  if (unaddedWords.length === 0) {
+    showToast('所有词汇都已添加')
+    return
+  }
+
+  const results = await vocabularyStore.addWords(unaddedWords)
+  const successCount = results.filter(r => r.success).length
+  
+  if (successCount > 0) {
+    showSuccessToast(`成功添加 ${successCount} 个词汇`)
   }
 }
 
@@ -778,12 +823,22 @@ const playPronunciation = async (pronunciation) => {
   background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
   border-radius: 12px;
   padding: 20px;
+  margin-bottom: 16px;
+  color: white;
+  box-shadow: 0 4px 12px rgba(102, 126, 234, 0.4);
+  cursor: pointer;
+  transition: transform 0.3s ease;
+}
+
+.stats-card:active {
+  transform: scale(0.98);
+}
+
+.stats-main {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   gap: 16px;
   margin-bottom: 16px;
-  color: white;
-  box-shadow: 0 4px 12px rgba(102, 126, 234, 0.4);
 }
 
 .stat-item {
@@ -799,6 +854,30 @@ const playPronunciation = async (pronunciation) => {
 .stat-label {
   font-size: 12px;
   opacity: 0.9;
+}
+
+.practice-entry {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+.practice-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.practice-label {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.practice-hint {
+  font-size: 12px;
+  opacity: 0.8;
 }
 
 /* 筛选栏 */

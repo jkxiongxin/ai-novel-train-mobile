@@ -60,7 +60,9 @@ export async function searchWordsByMeaning(meaning, options = {}) {
 
   const userPrompt = `我想表达的意思是：${meaning}
 
-请推荐 ${count} 个合适的词汇（可以包括${wordTypes.join('、')}），从最贴切的开始排序。`
+请推荐 ${count} 个合适的${wordTypes.join('、')}（所有类型为，词语，短语，成语），从最贴切的开始排序。
+
+重要：只返回${wordTypes.join('或')}类型的词汇，不要返回其他类型的词汇。`
 
   try {
     const response = await callAI('dictionary_search', [

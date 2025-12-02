@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { Preferences } from '@capacitor/preferences'
+import { calculateNextReview, updateMasteryLevel } from '@/utils/vocabularyPracticeService'
 
 export const useVocabularyStore = defineStore('vocabulary', () => {
   // ==================== 状态定义 ====================
@@ -24,6 +25,17 @@ export const useVocabularyStore = defineStore('vocabulary', () => {
     { key: 'phrase', name: '短语' },
     { key: 'word', name: '词语' }
   ]
+
+  // ==================== 练习相关状态 ====================
+  
+  // 词汇学习进度
+  const wordProgress = ref({})
+  
+  // 练习会话记录
+  const practiceSessions = ref([])
+  
+  // 复习计划
+  const reviewPlans = ref([])
 
   // ==================== 数据持久化 ====================
 
@@ -72,6 +84,54 @@ export const useVocabularyStore = defineStore('vocabulary', () => {
       })
     } catch (error) {
       console.error('保存搜索历史失败:', error)
+    }
+  }
+
+  // 加载学习进度
+  const loadWordProgress = async () => {
+    try {
+      const { value } = await Preferences.get({ key: 'word_progress' })
+      if (value) {
+        wordProgress.value = JSON.parse(value)
+      }
+    } catch (error) {
+      console.error('加载学习进度失败:', error)
+    }
+  }
+
+  // 保存学习进度
+  const saveWordProgress = async () => {
+    try {
+      await Preferences.set({
+        key: 'word_progress',
+        value: JSON.stringify(wordProgress.value)
+      })
+    } catch (error) {
+      console.error('保存学习进度失败:', error)
+    }
+  }
+
+  // 加载练习记录
+  const loadPracticeSessions = async () => {
+    try {
+      const { value } = await Preferences.get({ key: 'practice_sessions' })
+      if (value) {
+        practiceSessions.value = JSON.parse(value)
+      }
+    } catch (error) {
+      console.error('加载练习记录失败:', error)
+    }
+  }
+
+  // 保存练习记录
+  const savePracticeSessions = async () => {
+    try {
+      await Preferences.set({
+        key: 'practice_sessions',
+        value: JSON.stringify(practiceSessions.value)
+      })
+    } catch (error) {
+      console.error('保存练习记录失败:', error)
     }
   }
 
@@ -176,6 +236,122 @@ export const useVocabularyStore = defineStore('vocabulary', () => {
     await saveSearchHistory()
   }
 
+  // ==================== 练习进度管理 ====================
+
+  // 获取词汇学习进度
+  const getWordProgress = (wordId) => {
+    return wordProgress.value[wordId] || {
+      wordId,
+      masteryLevel: 0,
+      status: 'new', // new, learning, mastered
+      practiceCount: 0,
+      correctCount: 0,
+      consecutiveCorrect: 0,
+      consecutiveWrong: 0,
+      reviewStage: 1,
+      lastReview: null,
+      nextReview: null
+    }
+  }
+
+  // 更新词汇学习进度
+  const updateWordProgressByAnswer = async (wordId, isCorrect) => {
+    const progress = getWordProgress(wordId)
+    const updatedProgress = updateMasteryLevel(progress, isCorrect)
+    wordProgress.value[wordId] = updatedProgress
+    await saveWordProgress()
+    return updatedProgress
+  }
+
+  // 保存练习会话
+  const savePracticeSession = async (session) => {
+    const newSession = {
+      id: `session_${Date.now()}`,
+      ...session,
+      createdAt: Date.now()
+    }
+    practiceSessions.value.unshift(newSession)
+    
+    // 只保留最近100条记录
+    if (practiceSessions.value.length > 100) {
+      practiceSessions.value = practiceSessions.value.slice(0, 100)
+    }
+    
+    await savePracticeSessions()
+    return newSession
+  }
+
+  // 获取需要复习的词汇
+  const wordsNeedingReview = computed(() => {
+    const now = new Date()
+    return vocabulary.value.filter(word => {
+      const progress = wordProgress.value[word.id]
+      if (!progress || !progress.nextReview) return true
+      return new Date(progress.nextReview) <= now
+    })
+  })
+
+  // 获取已掌握的词汇
+  const masteredWords = computed(() => {
+    return vocabulary.value.filter(word => {
+      const progress = wordProgress.value[word.id]
+      return progress && progress.masteryLevel >= 80
+    })
+  })
+
+  // 获取学习中的词汇
+  const learningWords = computed(() => {
+    return vocabulary.value.filter(word => {
+      const progress = wordProgress.value[word.id]
+      return progress && progress.masteryLevel > 0 && progress.masteryLevel < 80
+    })
+  })
+
+  // 获取新词汇（未学习）
+  const newWords = computed(() => {
+    return vocabulary.value.filter(word => {
+      const progress = wordProgress.value[word.id]
+      return !progress || progress.masteryLevel === 0
+    })
+  })
+
+  // 获取练习统计
+  const practiceStats = computed(() => {
+    const total = vocabulary.value.length
+    const mastered = masteredWords.value.length
+    const learning = learningWords.value.length
+    const newCount = newWords.value.length
+    const needReview = wordsNeedingReview.value.length
+
+    // 计算总练习次数
+    const totalPracticeCount = Object.values(wordProgress.value)
+      .reduce((sum, p) => sum + (p.practiceCount || 0), 0)
+    
+    // 计算总正确次数
+    const totalCorrectCount = Object.values(wordProgress.value)
+      .reduce((sum, p) => sum + (p.correctCount || 0), 0)
+    
+    // 计算平均掌握度
+    const avgMastery = total > 0
+      ? Math.round(Object.values(wordProgress.value)
+          .reduce((sum, p) => sum + (p.masteryLevel || 0), 0) / total)
+      : 0
+
+    return {
+      total,
+      mastered,
+      learning,
+      new: newCount,
+      needReview,
+      totalPracticeCount,
+      totalCorrectCount,
+      accuracy: totalPracticeCount > 0 
+        ? Math.round((totalCorrectCount / totalPracticeCount) * 100) 
+        : 0,
+      avgMastery
+    }
+  })
+
   // ==================== 计算属性 ====================
 
   // 筛选后的词汇列表
@@ -216,7 +392,9 @@ export const useVocabularyStore = defineStore('vocabulary', () => {
   const init = async () => {
     await Promise.all([
       loadVocabulary(),
-      loadSearchHistory()
+      loadSearchHistory(),
+      loadWordProgress(),
+      loadPracticeSessions()
     ])
   }
 
@@ -228,6 +406,8 @@ export const useVocabularyStore = defineStore('vocabulary', () => {
     searchHistory,
     searchKeyword,
     currentFilter,
+    wordProgress,
+    practiceSessions,
     
     // 配置
     wordTypes,
@@ -235,6 +415,11 @@ export const useVocabularyStore = defineStore('vocabulary', () => {
     // 计算属性
     filteredVocabulary,
     vocabularyStats,
+    wordsNeedingReview,
+    masteredWords,
+    learningWords,
+    newWords,
+    practiceStats,
     
     // 方法
     init,
@@ -245,6 +430,9 @@ export const useVocabularyStore = defineStore('vocabulary', () => {
     isWordAdded,
     addSearchHistory,
     clearSearchHistory,
-    deleteSearchHistory
+    deleteSearchHistory,
+    getWordProgress,
+    updateWordProgressByAnswer,
+    savePracticeSession
   }
 })
