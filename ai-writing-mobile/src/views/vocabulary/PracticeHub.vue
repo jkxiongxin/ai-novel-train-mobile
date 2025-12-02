@@ -52,6 +52,34 @@
       </div>
     </div>
 
+    <!-- 词汇浏览入口 -->
+    <div class="vocab-preview-section">
+      <div class="preview-header" @click="showVocabList = true">
+        <div class="preview-title">
+          <van-icon name="list-switching" />
+          <span>浏览待练习词汇</span>
+        </div>
+        <div class="preview-count">
+          共 {{ vocabularyStore.vocabulary.length }} 个词汇
+          <van-icon name="arrow" />
+        </div>
+      </div>
+      <!-- 词汇预览滚动区 -->
+      <div v-if="vocabularyStore.vocabulary.length > 0" class="vocab-scroll">
+        <div 
+          v-for="word in vocabularyStore.vocabulary.slice(0, 10)" 
+          :key="word.id" 
+          class="vocab-chip"
+          @click="showWordPreview(word)"
+        >
+          {{ word.word }}
+        </div>
+        <div v-if="vocabularyStore.vocabulary.length > 10" class="vocab-chip more" @click="showVocabList = true">
+          +{{ vocabularyStore.vocabulary.length - 10 }}
+        </div>
+      </div>
+    </div>
+
     <!-- 复习提醒 -->
     <div v-if="vocabularyStore.wordsNeedingReview.length > 0" class="review-reminder" @click="startReview">
       <div class="reminder-icon">📚</div>
@@ -113,7 +141,7 @@
           type="primary" 
           round 
           block 
-          :disabled="vocabularyStore.vocabulary.length < 5"
+          :disabled="vocabularyStore.vocabulary.length < 4"
           @click="quickStart(10)"
         >
           10词速练
@@ -122,14 +150,14 @@
           type="default" 
           round 
           block
-          :disabled="vocabularyStore.vocabulary.length < 20"
-          @click="quickStart(20)"
+          :disabled="vocabularyStore.vocabulary.length < 4"
+          @click="quickStartAll"
         >
-          20词挑战
+          全部词汇
         </van-button>
       </div>
-      <p v-if="vocabularyStore.vocabulary.length < 5" class="hint-text">
-        词汇库词汇不足5个，请先添加更多词汇
+      <p v-if="vocabularyStore.vocabulary.length < 4" class="hint-text">
+        词汇库词汇不足4个，请先添加更多词汇
       </p>
     </div>
 
@@ -160,7 +188,7 @@
       v-model:show="showSettings"
       position="bottom"
       round
-      :style="{ height: '50%' }"
+      :style="{ height: '55%' }"
     >
       <div class="settings-panel">
         <div class="panel-header">
@@ -169,18 +197,23 @@
         </div>
 
         <van-cell-group inset>
-          <van-cell title="词汇数量" :value="`${practiceSettings.count}个`" is-link @click="showCountPicker = true" />
+          <van-cell title="词汇数量" :value="getCountDisplayText()" is-link @click="showCountPicker = true" />
           <van-cell title="难度等级" :value="getDifficultyText(practiceSettings.difficulty)" is-link @click="showDifficultyPicker = true" />
           <van-cell title="词汇来源">
             <template #value>
               <van-checkbox-group v-model="practiceSettings.sources" direction="horizontal">
+                <van-checkbox name="all" shape="square">全部</van-checkbox>
                 <van-checkbox name="new" shape="square">新词</van-checkbox>
                 <van-checkbox name="learning" shape="square">学习中</van-checkbox>
-                <van-checkbox name="review" shape="square">需复习</van-checkbox>
               </van-checkbox-group>
             </template>
           </van-cell>
         </van-cell-group>
+
+        <div class="settings-summary">
+          <van-icon name="info-o" />
+          <span>将从 {{ getAvailableWordsCount() }} 个可用词汇中选择练习</span>
+        </div>
 
         <div class="panel-actions">
           <van-button type="primary" block round @click="confirmStartPractice">
@@ -207,6 +240,114 @@
         @cancel="showDifficultyPicker = false"
       />
     </van-popup>
+
+    <!-- 词汇列表弹窗 -->
+    <van-popup
+      v-model:show="showVocabList"
+      position="bottom"
+      round
+      :style="{ height: '80%' }"
+    >
+      <div class="vocab-list-panel">
+        <div class="panel-header">
+          <span class="panel-title">词汇列表 ({{ vocabularyStore.vocabulary.length }})</span>
+          <van-icon name="cross" @click="showVocabList = false" />
+        </div>
+        
+        <!-- 筛选标签 -->
+        <div class="filter-tabs">
+          <span 
+            :class="['filter-tab', { active: vocabFilter === 'all' }]"
+            @click="vocabFilter = 'all'"
+          >
+            全部 ({{ vocabularyStore.vocabulary.length }})
+          </span>
+          <span 
+            :class="['filter-tab', { active: vocabFilter === 'new' }]"
+            @click="vocabFilter = 'new'"
+          >
+            待学习 ({{ vocabularyStore.practiceStats.new }})
+          </span>
+          <span 
+            :class="['filter-tab', { active: vocabFilter === 'learning' }]"
+            @click="vocabFilter = 'learning'"
+          >
+            学习中 ({{ vocabularyStore.practiceStats.learning }})
+          </span>
+          <span 
+            :class="['filter-tab', { active: vocabFilter === 'mastered' }]"
+            @click="vocabFilter = 'mastered'"
+          >
+            已掌握 ({{ vocabularyStore.practiceStats.mastered }})
+          </span>
+        </div>
+
+        <!-- 词汇列表 -->
+        <div class="vocab-list-content">
+          <div 
+            v-for="word in filteredVocabList" 
+            :key="word.id" 
+            class="vocab-list-item"
+            @click="showWordPreview(word)"
+          >
+            <div class="word-main">
+              <span class="word-text">{{ word.word }}</span>
+              <van-tag :type="getTypeTagType(word.type)" size="mini">
+                {{ getTypeName(word.type) }}
+              </van-tag>
+              <van-tag 
+                :type="getMasteryTagType(word)" 
+                size="mini"
+                plain
+              >
+                {{ getMasteryText(word) }}
+              </van-tag>
+            </div>
+            <div class="word-definition">{{ word.definition }}</div>
+          </div>
+          <van-empty v-if="filteredVocabList.length === 0" description="暂无词汇" />
+        </div>
+      </div>
+    </van-popup>
+
+    <!-- 词汇预览弹窗 -->
+    <van-popup
+      v-model:show="showWordDetail"
+      position="center"
+      round
+      :style="{ width: '85%', maxHeight: '70%' }"
+    >
+      <div v-if="previewWord" class="word-preview-panel">
+        <div class="preview-word-header">
+          <h2>{{ previewWord.word }}</h2>
+          <van-tag :type="getTypeTagType(previewWord.type)">
+            {{ getTypeName(previewWord.type) }}
+          </van-tag>
+        </div>
+        <div v-if="previewWord.pronunciation" class="preview-pronunciation">
+          {{ previewWord.pronunciation }}
+        </div>
+        <div class="preview-definition">
+          <h4>释义</h4>
+          <p>{{ previewWord.definition }}</p>
+        </div>
+        <div v-if="previewWord.examples && previewWord.examples.length > 0" class="preview-examples">
+          <h4>例句</h4>
+          <p v-for="(ex, i) in previewWord.examples.slice(0, 2)" :key="i">{{ ex }}</p>
+        </div>
+        <div class="preview-mastery">
+          <span class="mastery-label">掌握度</span>
+          <van-progress 
+            :percentage="getWordMastery(previewWord)" 
+            :show-pivot="true"
+            color="linear-gradient(to right, #667eea, #764ba2)"
+          />
+        </div>
+        <van-button type="primary" block round @click="showWordDetail = false">
+          关闭
+        </van-button>
+      </div>
+    </van-popup>
   </div>
 </template>
 
@@ -231,25 +372,36 @@ const goToStats = () => {
 const showSettings = ref(false)
 const showCountPicker = ref(false)
 const showDifficultyPicker = ref(false)
+const showVocabList = ref(false)
+const showWordDetail = ref(false)
+
+// 词汇筛选
+const vocabFilter = ref('all')
+const previewWord = ref(null)
 
 // 当前选择的练习类型
 const selectedPracticeType = ref('')
 
 // 练习设置
 const practiceSettings = ref({
-  count: 10,
+  count: 'all', // 可以是数字或 'all'
   difficulty: 'medium',
-  sources: ['new', 'learning', 'review']
+  sources: ['all']
 })
 
-// 选项配置
-const countOptions = [
-  { text: '5个', value: 5 },
-  { text: '10个', value: 10 },
-  { text: '15个', value: 15 },
-  { text: '20个', value: 20 },
-  { text: '30个', value: 30 }
-]
+// 选项配置 - 增加"全部"选项
+const countOptions = computed(() => {
+  const total = vocabularyStore.vocabulary.length
+  return [
+    { text: `全部 (${total}个)`, value: 'all' },
+    { text: '5个', value: 5 },
+    { text: '10个', value: 10 },
+    { text: '15个', value: 15 },
+    { text: '20个', value: 20 },
+    { text: '30个', value: 30 },
+    { text: '50个', value: 50 }
+  ]
+})
 
 const difficultyOptions = [
   { text: '简单', value: 'easy' },
@@ -261,6 +413,55 @@ const difficultyOptions = [
 const recentSessions = computed(() => {
   return vocabularyStore.practiceSessions.slice(0, 5)
 })
+
+// 筛选后的词汇列表
+const filteredVocabList = computed(() => {
+  const words = vocabularyStore.vocabulary
+  if (vocabFilter.value === 'all') return words
+  
+  return words.filter(word => {
+    const progress = vocabularyStore.getWordProgress(word.id)
+    if (vocabFilter.value === 'new') {
+      return !progress || progress.masteryLevel === 0
+    }
+    if (vocabFilter.value === 'learning') {
+      return progress && progress.masteryLevel > 0 && progress.masteryLevel < 80
+    }
+    if (vocabFilter.value === 'mastered') {
+      return progress && progress.masteryLevel >= 80
+    }
+    return true
+  })
+})
+
+// 获取可用词汇数量
+const getAvailableWordsCount = () => {
+  if (practiceSettings.value.sources.includes('all')) {
+    return vocabularyStore.vocabulary.length
+  }
+  
+  let count = 0
+  const sources = practiceSettings.value.sources
+  
+  vocabularyStore.vocabulary.forEach(word => {
+    const progress = vocabularyStore.getWordProgress(word.id)
+    if (sources.includes('new') && (!progress || progress.masteryLevel === 0)) {
+      count++
+    } else if (sources.includes('learning') && progress && progress.masteryLevel > 0 && progress.masteryLevel < 80) {
+      count++
+    }
+  })
+  
+  return count || vocabularyStore.vocabulary.length
+}
+
+// 获取数量显示文本
+const getCountDisplayText = () => {
+  if (practiceSettings.value.count === 'all') {
+    return `全部 (${vocabularyStore.vocabulary.length}个)`
+  }
+  return `${practiceSettings.value.count}个`
+}
 
 // 格式化日期
 const formatDate = (date) => {
@@ -313,10 +514,50 @@ const getGradeClass = (grade) => {
   return classes[grade] || 'grade-d'
 }
 
+// 获取类型名称
+const getTypeName = (type) => {
+  const names = { idiom: '成语', phrase: '短语', word: '词语' }
+  return names[type] || '词语'
+}
+
+// 获取类型标签样式
+const getTypeTagType = (type) => {
+  const types = { idiom: 'warning', phrase: 'primary', word: 'success' }
+  return types[type] || 'default'
+}
+
+// 获取掌握度文本
+const getMasteryText = (word) => {
+  const progress = vocabularyStore.getWordProgress(word.id)
+  if (!progress || progress.masteryLevel === 0) return '待学习'
+  if (progress.masteryLevel >= 80) return '已掌握'
+  return `${progress.masteryLevel}%`
+}
+
+// 获取掌握度标签样式
+const getMasteryTagType = (word) => {
+  const progress = vocabularyStore.getWordProgress(word.id)
+  if (!progress || progress.masteryLevel === 0) return 'default'
+  if (progress.masteryLevel >= 80) return 'success'
+  return 'warning'
+}
+
+// 获取词汇掌握度
+const getWordMastery = (word) => {
+  const progress = vocabularyStore.getWordProgress(word.id)
+  return progress ? progress.masteryLevel : 0
+}
+
+// 显示词汇预览
+const showWordPreview = (word) => {
+  previewWord.value = word
+  showWordDetail.value = true
+}
+
 // 开始练习
 const startPractice = (type) => {
-  if (vocabularyStore.vocabulary.length < 5) {
-    showToast('词汇库词汇不足5个，请先添加更多词汇')
+  if (vocabularyStore.vocabulary.length < 4) {
+    showToast('词汇库词汇不足4个，请先添加更多词汇')
     return
   }
   
@@ -339,7 +580,7 @@ const startPractice = (type) => {
 
 // 开始复习
 const startReview = () => {
-  const reviewCount = Math.min(vocabularyStore.wordsNeedingReview.length, 20)
+  const reviewCount = vocabularyStore.wordsNeedingReview.length
   router.push({
     path: '/vocabulary/practice',
     query: { type: 'review', count: reviewCount }
@@ -354,16 +595,35 @@ const quickStart = (count) => {
   })
 }
 
+// 快速开始全部
+const quickStartAll = () => {
+  router.push({
+    path: '/vocabulary/practice',
+    query: { type: 'quick', count: vocabularyStore.vocabulary.length }
+  })
+}
+
 // 确认开始练习
 const confirmStartPractice = () => {
   showSettings.value = false
+  
+  // 计算实际练习数量
+  const count = practiceSettings.value.count === 'all' 
+    ? vocabularyStore.vocabulary.length 
+    : practiceSettings.value.count
+  
+  // 处理来源
+  const sources = practiceSettings.value.sources.includes('all') 
+    ? 'all' 
+    : practiceSettings.value.sources.join(',')
+  
   router.push({
     path: '/vocabulary/practice',
     query: {
       type: selectedPracticeType.value,
-      count: practiceSettings.value.count,
+      count,
       difficulty: practiceSettings.value.difficulty,
-      sources: practiceSettings.value.sources.join(',')
+      sources
     }
   })
 }
@@ -700,11 +960,219 @@ onMounted(async () => {
   margin-top: 24px;
 }
 
+.settings-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px;
+  margin-top: 12px;
+  background: #f7f8fa;
+  border-radius: 8px;
+  font-size: 13px;
+  color: #646566;
+}
+
 :deep(.van-checkbox-group--horizontal) {
   gap: 12px;
 }
 
 :deep(.van-checkbox__label) {
   font-size: 13px;
+}
+
+/* 词汇预览区域 */
+.vocab-preview-section {
+  margin: 16px;
+  background: white;
+  border-radius: 12px;
+  padding: 16px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+}
+
+.preview-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 12px;
+  cursor: pointer;
+}
+
+.preview-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 600;
+  color: #323233;
+}
+
+.preview-count {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  color: #969799;
+}
+
+.vocab-scroll {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+  -webkit-overflow-scrolling: touch;
+}
+
+.vocab-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.vocab-chip {
+  flex-shrink: 0;
+  padding: 6px 14px;
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  color: white;
+  border-radius: 16px;
+  font-size: 13px;
+  cursor: pointer;
+  transition: all 0.3s ease;
+}
+
+.vocab-chip:active {
+  transform: scale(0.95);
+}
+
+.vocab-chip.more {
+  background: #f2f3f5;
+  color: #646566;
+}
+
+/* 词汇列表面板 */
+.vocab-list-panel {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  padding: 16px;
+}
+
+.filter-tabs {
+  display: flex;
+  gap: 8px;
+  padding: 12px 0;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.filter-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.filter-tab {
+  flex-shrink: 0;
+  padding: 6px 14px;
+  background: #f2f3f5;
+  border-radius: 16px;
+  font-size: 12px;
+  color: #646566;
+  cursor: pointer;
+  transition: all 0.3s ease;
+}
+
+.filter-tab.active {
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  color: white;
+}
+
+.vocab-list-content {
+  flex: 1;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.vocab-list-item {
+  padding: 14px;
+  border-bottom: 1px solid #f2f3f5;
+  cursor: pointer;
+}
+
+.vocab-list-item:active {
+  background: #f7f8fa;
+}
+
+.word-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.word-text {
+  font-size: 16px;
+  font-weight: 600;
+  color: #323233;
+}
+
+.word-definition {
+  font-size: 13px;
+  color: #969799;
+  line-height: 1.4;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 词汇预览弹窗 */
+.word-preview-panel {
+  padding: 24px;
+}
+
+.preview-word-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.preview-word-header h2 {
+  font-size: 24px;
+  font-weight: 600;
+  color: #323233;
+  margin: 0;
+}
+
+.preview-pronunciation {
+  font-size: 14px;
+  color: #1989fa;
+  margin-bottom: 16px;
+}
+
+.preview-definition,
+.preview-examples {
+  margin-bottom: 16px;
+}
+
+.preview-definition h4,
+.preview-examples h4 {
+  font-size: 13px;
+  color: #969799;
+  margin: 0 0 8px 0;
+}
+
+.preview-definition p,
+.preview-examples p {
+  font-size: 14px;
+  color: #323233;
+  line-height: 1.6;
+  margin: 0 0 4px 0;
+}
+
+.preview-mastery {
+  margin: 20px 0;
+}
+
+.mastery-label {
+  font-size: 13px;
+  color: #969799;
+  display: block;
+  margin-bottom: 8px;
 }
 </style>

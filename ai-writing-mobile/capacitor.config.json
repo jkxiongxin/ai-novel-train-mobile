@@ -22,6 +22,9 @@
       "style": "LIGHT",
       "backgroundColor": "#ffffff"
     },
+    "Keyboard": {
+      "resize": "native"
+    },
     "App": {
       "appendUserAgent": "AIWritingMobile/1.0"
     }

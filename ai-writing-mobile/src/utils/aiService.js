@@ -244,7 +244,7 @@ ${practice.content}
  * @returns {Promise<Object>} 生成的题目
  */
 export async function generatePracticeQuestion(params) {
-  const { type, typeName, difficulty, trainingGoal } = params
+  const { type, typeName, difficulty, trainingGoal, customSettings = {} } = params
 
   // 根据类型定义不同的生成提示
   const typePrompts = {
@@ -256,6 +256,27 @@ export async function generatePracticeQuestion(params) {
     twist: '生成一个需要设计情节转折的场景，要求有张力和意外感',
     chapter: '生成一个完整章节的创作任务，包含多个场景和情节发展',
     comprehensive: '生成一个融合多种写作元素的综合场景'
+  }
+
+  // 构建自定义设置提示
+  let customPrompt = ''
+  if (customSettings.theme) {
+    customPrompt += `\n- 情景主题：${customSettings.theme}`
+  }
+  if (customSettings.characters && customSettings.characters.length > 0) {
+    const validCharacters = customSettings.characters.filter(char => char.name || char.identity || char.personality)
+    if (validCharacters.length > 0) {
+      customPrompt += `\n- 自定义角色：`
+      validCharacters.forEach((char, index) => {
+        const charInfo = []
+        if (char.name) charInfo.push(`名字：${char.name}`)
+        if (char.identity) charInfo.push(`身份：${char.identity}`)
+        if (char.personality) charInfo.push(`性格：${char.personality}`)
+        if (charInfo.length > 0) {
+          customPrompt += `\n  ${index + 1}. ${charInfo.join('，')}`
+        }
+      })
+    }
   }
 
   const difficultyConfig = {
@@ -275,7 +296,7 @@ export async function generatePracticeQuestion(params) {
 - 训练目标：${trainingGoal}
 - 字数范围：${config.minWords}-${config.maxWords}字
 - 场景要具体、有画面感
-- 角色设定要立体、有特点
+- 角色设定要立体、有特点${customPrompt}
 
 请以 JSON 格式返回，格式如下：
 {

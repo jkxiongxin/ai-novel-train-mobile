@@ -33,15 +33,81 @@
           <van-icon name="guide-o" size="48" color="#667eea" />
           <h3>生成专项练习题目</h3>
           <p>AI 将根据您选择的练习类型和难度等级生成专项训练题目</p>
-          <van-button
-            type="primary"
-            round
-            block
-            icon="magic-stick"
-            @click="generateQuestion"
-          >
-            生成题目
-          </van-button>
+          
+          <!-- 题目设置 -->
+          <div class="question-settings" v-if="showSettings">
+            <van-field
+              v-model="customSettings.theme"
+              label="情景主题"
+              placeholder="输入您想要的情景主题（可选）"
+              clearable
+            />
+            <div class="character-settings">
+              <div class="settings-title">自定义角色</div>
+              <div
+                v-for="(char, index) in customSettings.characters"
+                :key="index"
+                class="character-item"
+              >
+                <van-field
+                  v-model="char.name"
+                  label="角色名"
+                  placeholder="输入角色名"
+                  clearable
+                />
+                <van-field
+                  v-model="char.identity"
+                  label="身份"
+                  placeholder="如：剑客、商人、学生等"
+                  clearable
+                />
+                <van-field
+                  v-model="char.personality"
+                  label="性格"
+                  placeholder="如：豪爽、谨慎、活泼等"
+                  clearable
+                />
+                <van-button
+                  v-if="customSettings.characters.length > 1"
+                  size="small"
+                  type="danger"
+                  plain
+                  @click="removeCharacter(index)"
+                >
+                  删除角色
+                </van-button>
+              </div>
+              <van-button
+                type="primary"
+                size="small"
+                plain
+                @click="addCharacter"
+                style="margin-top: 8px;"
+              >
+                添加角色
+              </van-button>
+            </div>
+          </div>
+          
+          <div class="button-group">
+            <van-button
+              plain
+              type="primary"
+              @click="toggleSettings"
+            >
+              {{ showSettings ? '收起设置' : '题目设置' }}
+            </van-button>
+            <van-button
+              type="primary"
+              round
+              block
+              icon="magic-stick"
+              @click="generateQuestion"
+              style="flex: 1;"
+            >
+              生成题目
+            </van-button>
+          </div>
         </div>
       </div>
 
@@ -281,6 +347,15 @@ const generatingHints = [
   '正在完善题目细节...'
 ]
 
+// 自定义设置
+const showSettings = ref(false)
+const customSettings = ref({
+  theme: '',
+  characters: [
+    { name: '', identity: '', personality: '' }
+  ]
+})
+
 // 难度标签
 const getDifficultyType = (difficulty) => {
   const types = { easy: 'success', medium: 'warning', hard: 'danger' }
@@ -295,6 +370,27 @@ const getDifficultyLabel = (difficulty) => {
 // 返回
 const onClickLeft = () => {
   router.back()
+}
+
+// 切换设置面板
+const toggleSettings = () => {
+  showSettings.value = !showSettings.value
+}
+
+// 添加角色
+const addCharacter = () => {
+  customSettings.value.characters.push({
+    name: '',
+    identity: '',
+    personality: ''
+  })
+}
+
+// 删除角色
+const removeCharacter = (index) => {
+  if (customSettings.value.characters.length > 1) {
+    customSettings.value.characters.splice(index, 1)
+  }
 }
 
 // 生成题目
@@ -314,7 +410,8 @@ const generateQuestion = async () => {
       type: currentType.value.key,
       typeName: currentType.value.name,
       difficulty: currentDifficulty.value,
-      trainingGoal: currentType.value.trainingGoal
+      trainingGoal: currentType.value.trainingGoal,
+      customSettings: customSettings.value
     })
 
     currentQuestion.value = {
@@ -377,7 +474,7 @@ const startWriting = async () => {
     value: JSON.stringify(currentQuestion.value)
   })
 
-  router.push({
+  router.replace({
     name: 'PracticeEditor',
     params: { id: currentQuestion.value.id }
   })

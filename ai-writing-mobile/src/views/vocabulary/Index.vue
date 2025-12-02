@@ -213,7 +213,7 @@
                 class="result-card"
               >
                 <div class="result-header">
-                  <van-checkbox v-model="word.selected" />
+                  <van-checkbox v-model="word.selected" :disabled="vocabularyStore.isWordAdded(word.word)" />
                   <div class="result-word" @click="showWordDetail(word)">
                     <span class="word-text">{{ word.word }}</span>
                     <van-tag :type="getTypeTagType(word.type)" size="mini">
@@ -253,9 +253,20 @@
       position="bottom"
       round
       :style="{ height: '70%' }"
+      @touchstart="handleTouchStart"
+      @touchmove="handleTouchMove"
+      @touchend="handleTouchEnd"
     >
-      <div v-if="selectedWord" class="word-detail">
+      <div 
+        v-if="selectedWord" 
+        class="word-detail"
+      >
         <div class="detail-header">
+          <div class="swipe-hint">
+            <van-icon name="arrow-left" />
+            <span>滑动切换</span>
+            <van-icon name="arrow" />
+          </div>
           <h2>{{ selectedWord.word }}</h2>
           <van-tag :type="getTypeTagType(selectedWord.type)" size="small">
             {{ getTypeName(selectedWord.type) }}
@@ -461,6 +472,13 @@ const showCountPicker = ref(false)
 // 选中的词汇
 const selectedWord = ref(null)
 
+// 触摸滑动相关
+const touchStartX = ref(0)
+const touchStartY = ref(0)
+const touchEndX = ref(0)
+const touchEndY = ref(0)
+const isSwiping = ref(false)
+
 // AI 搜索
 const searchMeaning = ref('')
 const searching = ref(false)
@@ -598,6 +616,73 @@ const addAllWords = async () => {
 const showWordDetail = (word) => {
   selectedWord.value = word
   showDetailPopup.value = true
+}
+
+// 触摸开始
+const handleTouchStart = (event) => {
+  touchStartX.value = event.touches[0].clientX
+  touchStartY.value = event.touches[0].clientY
+  isSwiping.value = false
+}
+
+// 触摸移动
+const handleTouchMove = (event) => {
+  if (!touchStartX.value || !touchStartY.value) return
+  
+  const touchCurrentX = event.touches[0].clientX
+  const touchCurrentY = event.touches[0].clientY
+  const diffX = touchStartX.value - touchCurrentX
+  const diffY = touchStartY.value - touchCurrentY
+  
+  // 判断是否为水平滑动
+  if (Math.abs(diffX) > Math.abs(diffY)) {
+    isSwiping.value = true
+  }
+}
+
+// 触摸结束
+const handleTouchEnd = (event) => {
+  touchEndX.value = event.changedTouches[0].clientX
+  touchEndY.value = event.changedTouches[0].clientY
+  
+  const diffX = touchStartX.value - touchEndX.value
+  const diffY = touchStartY.value - touchEndY.value
+  
+  // 判断滑动方向和距离（水平滑动距离大于50px，且水平滑动距离大于垂直滑动距离）
+  if (Math.abs(diffX) > 50 && Math.abs(diffX) > Math.abs(diffY)) {
+    if (diffX > 0) {
+      // 向左滑动，显示下一个词汇
+      showNextWord()
+    } else {
+      // 向右滑动，显示上一个词汇
+      showPrevWord()
+    }
+  }
+  
+  // 重置状态
+  isSwiping.value = false
+  touchStartX.value = 0
+  touchStartY.value = 0
+}
+
+// 显示下一个词汇
+const showNextWord = () => {
+  const words = vocabularyStore.filteredVocabulary
+  const currentIndex = words.findIndex(w => w.id === selectedWord.value?.id)
+  
+  if (currentIndex !== -1 && currentIndex < words.length - 1) {
+    selectedWord.value = words[currentIndex + 1]
+  }
+}
+
+// 显示上一个词汇
+const showPrevWord = () => {
+  const words = vocabularyStore.filteredVocabulary
+  const currentIndex = words.findIndex(w => w.id === selectedWord.value?.id)
+  
+  if (currentIndex > 0) {
+    selectedWord.value = words[currentIndex - 1]
+  }
 }
 
 // 从详情页添加词汇
@@ -1182,13 +1267,28 @@ const playPronunciation = async (pronunciation) => {
   padding: 20px;
   height: 100%;
   overflow-y: auto;
+  touch-action: pan-y; /* 允许垂直滚动，但让水平滑动事件传递给JS处理 */
 }
 
 .detail-header {
   display: flex;
-  align-items: center;
-  gap: 12px;
+  flex-direction: column;
+  gap: 8px;
   margin-bottom: 16px;
+}
+
+.swipe-hint {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 12px;
+  color: #969799;
+  padding: 4px 0;
+}
+
+.swipe-hint .van-icon {
+  font-size: 14px;
 }
 
 .detail-header h2 {

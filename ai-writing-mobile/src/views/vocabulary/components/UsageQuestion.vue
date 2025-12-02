@@ -94,9 +94,22 @@
       <div v-else-if="question.mode === 'compose' && question.aiEvaluation" class="answer-content">
         <p>评分：{{ question.aiEvaluation.score }}分</p>
         <p>{{ question.aiEvaluation.feedback }}</p>
-        <p v-if="question.aiEvaluation.suggestion" class="suggestion">
-          建议：{{ question.aiEvaluation.suggestion }}
-        </p>
+        <div v-if="question.aiEvaluation.suggestions && question.aiEvaluation.suggestions.length" class="suggestions">
+          <p>建议：</p>
+          <ul>
+            <li v-for="(suggestion, index) in question.aiEvaluation.suggestions" :key="index">
+              {{ suggestion }}
+            </li>
+          </ul>
+        </div>
+        <div v-if="question.aiEvaluation.highlights && question.aiEvaluation.highlights.length" class="highlights">
+          <p>做得好的地方：</p>
+          <ul>
+            <li v-for="(highlight, index) in question.aiEvaluation.highlights" :key="index">
+              {{ highlight }}
+            </li>
+          </ul>
+        </div>
       </div>
     </div>
   </div>

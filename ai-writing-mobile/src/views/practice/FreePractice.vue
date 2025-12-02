@@ -1,97 +1,197 @@
 <template>
-  <div class="free-practice-page">
-    <van-nav-bar
-      title="随心练习"
-      left-arrow
-      @click-left="onClickLeft"
-      fixed
-      placeholder
-      safe-area-inset-top
-    >
-      <template #right>
-        <van-button
-          type="primary"
-          size="small"
-          :loading="submitting"
-          :disabled="!content.trim()"
-          @click="submitForReview"
-        >
-          提交评审
-        </van-button>
-      </template>
-    </van-nav-bar>
+  <div class="free-practice-page" :class="{ 'keyboard-visible': isInputFocused }">
+    <!-- 固定顶部导航栏 -->
+    <div class="fixed-header">
+      <van-nav-bar
+        title="随心练习"
+        left-arrow
+        @click-left="onClickLeft"
+      >
+        <template #right>
+          <van-button
+            type="primary"
+            size="small"
+            :loading="submitting"
+            :disabled="!content.trim()"
+            @click="submitForReview"
+          >
+            提交评审
+          </van-button>
+        </template>
+      </van-nav-bar>
+    </div>
 
-    <div class="practice-container">
-      <!-- 写作区域 -->
-      <div class="writing-area">
+    <!-- 番茄时间设置弹窗 -->
+    <van-popup
+      v-model:show="showPomodoroSetup"
+      position="center"
+      round
+      :close-on-click-overlay="false"
+      :style="{ width: '85%', maxWidth: '320px' }"
+    >
+      <div class="pomodoro-setup">
+        <div class="setup-header">
+          <span class="setup-icon">🍅</span>
+          <h3>设置心流时间</h3>
+          <p>选择本次写作的专注时长</p>
+        </div>
+        
+        <div class="duration-options">
+          <div 
+            v-for="option in pomodoroOptions" 
+            :key="option.value"
+            class="duration-option"
+            :class="{ active: selectedPomodoro === option.value }"
+            @click="selectedPomodoro = option.value"
+          >
+            <span class="duration-icon">{{ option.icon }}</span>
+            <span class="duration-label">{{ option.label }}</span>
+            <span class="duration-desc">{{ option.desc }}</span>
+          </div>
+        </div>
+
+        <div class="setup-actions">
+          <van-button 
+            type="primary" 
+            block 
+            round
+            @click="startPractice"
+          >
+            开始写作
+          </van-button>
+          <van-button 
+            plain 
+            block 
+            round
+            @click="skipSetup"
+            style="margin-top: 12px;"
+          >
+            跳过设置
+          </van-button>
+        </div>
+      </div>
+    </van-popup>
+
+    <!-- 中间写作区域 - 自动填充剩余空间 -->
+    <div class="writing-area">
+      <van-field
+        v-model="title"
+        placeholder="输入标题（可选）"
+        class="title-input"
+        :border="false"
+        @focus="onInputFocus"
+        @blur="onInputBlur"
+      />
+      <div class="content-wrapper">
         <van-field
-          v-model="title"
-          placeholder="输入标题（可选）"
-          class="title-input"
-          :border="false"
-        />
-        <van-field
+          ref="contentInputRef"
           v-model="content"
           type="textarea"
           placeholder="开始你的创作...&#10;&#10;随心所欲地写下你的想法，可以是故事片段、人物描写、情感抒发或任何你想表达的内容。"
           class="content-input"
           :border="false"
-          autosize
-          rows="15"
+          :autosize="false"
           @input="onContentChange"
+          @focus="onInputFocus"
+          @blur="onInputBlur"
+        />
+      </div>
+    </div>
+
+    <!-- 固定底部工具栏 -->
+    <div class="fixed-footer">
+      <!-- 番茄钟倒计时显示 -->
+      <div class="pomodoro-timer" v-if="pomodoroDuration > 0 && !isPomodoroFinished">
+        <div class="timer-content">
+          <span class="timer-icon">🍅</span>
+          <span class="timer-label">心流时间</span>
+          <span class="timer-value" :class="{ 'warning': remainingTime <= 60 }">
+            {{ formatTime(remainingTime) }}
+          </span>
+          <van-button 
+            v-if="isPomodoroRunning"
+            size="mini" 
+            plain 
+            type="warning"
+            @click="pausePomodoro"
+          >
+            暂停
+          </van-button>
+          <van-button 
+            v-else
+            size="mini" 
+            plain 
+            type="primary"
+            @click="resumePomodoro"
+          >
+            继续
+          </van-button>
+        </div>
+        <van-progress 
+          :percentage="pomodoroProgress" 
+          :show-pivot="false"
+          color="linear-gradient(to right, #ff6034, #ee0a24)"
+          track-color="#f5f5f5"
+          :stroke-width="3"
         />
       </div>
 
-      <!-- 底部工具栏 -->
-      <div class="bottom-toolbar">
-        <div class="stats-bar">
-          <div class="stat-item">
-            <van-icon name="edit" />
-            <span>{{ wordCount }} 字</span>
-          </div>
-          <div class="stat-item">
-            <van-icon name="clock-o" />
-            <span>{{ formatTime(timeSpent) }}</span>
-          </div>
-        </div>
+      <!-- 番茄钟完成提示 -->
+      <div class="pomodoro-finished" v-if="isPomodoroFinished">
+        <span class="finish-icon">🎉</span>
+        <span class="finish-text">心流时间已结束！</span>
+        <van-button size="mini" type="primary" @click="resetPomodoro">
+          重新开始
+        </van-button>
+      </div>
 
-        <div class="action-bar">
-          <van-button
-            size="small"
-            plain
-            icon="delete-o"
-            @click="clearContent"
-            :disabled="!content.trim()"
-          >
-            清空
-          </van-button>
-          <van-button
-            size="small"
-            plain
-            icon="down"
-            @click="saveDraft"
-            :disabled="!content.trim()"
-          >
-            草稿
-          </van-button>
-          <van-button
-            size="small"
-            plain
-            icon="records"
-            @click="showDrafts"
-          >
-            草稿箱
-          </van-button>
-          <van-button
-            size="small"
-            type="primary"
-            plain
-            icon="guide-o"
-            @click="showAIAssistant = true"
-          >
-            AI助手
-          </van-button>
+      <div class="stats-bar">
+        <div class="stat-item">
+          <van-icon name="edit" />
+          <span>{{ wordCount }} 字</span>
         </div>
+        <div class="stat-item">
+          <van-icon name="clock-o" />
+          <span>{{ formatTime(timeSpent) }}</span>
+        </div>
+      </div>
+
+      <div class="action-bar">
+        <van-button
+          size="small"
+          plain
+          icon="delete-o"
+          @click="clearContent"
+          :disabled="!content.trim()"
+        >
+          清空
+        </van-button>
+        <van-button
+          size="small"
+          plain
+          icon="down"
+          @click="saveDraft"
+          :disabled="!content.trim()"
+        >
+          草稿
+        </van-button>
+        <van-button
+          size="small"
+          plain
+          icon="records"
+          @click="showDrafts"
+        >
+          草稿箱
+        </van-button>
+        <van-button
+          size="small"
+          type="primary"
+          plain
+          icon="guide-o"
+          @click="showAIAssistant = true"
+        >
+          AI助手
+        </van-button>
       </div>
     </div>
 
@@ -272,6 +372,34 @@ import { getWritingAssistanceStream, continueWriting, optimizeParagraph } from '
 
 const router = useRouter()
 
+// 番茄时间选项
+const pomodoroOptions = [
+  { value: 15, label: '15 分钟', desc: '快速练习', icon: '⚡' },
+  { value: 25, label: '25 分钟', desc: '经典番茄钟', icon: '🍅' },
+  { value: 45, label: '45 分钟', desc: '深度写作', icon: '🔥' },
+  { value: 60, label: '60 分钟', desc: '长篇创作', icon: '🚀' },
+  { value: 0, label: '不限时', desc: '自由模式', icon: '♾️' }
+]
+
+// 番茄钟相关状态
+const showPomodoroSetup = ref(true)
+const selectedPomodoro = ref(25) // 默认25分钟
+const pomodoroDuration = ref(0) // 设定的时长（秒）
+const remainingTime = ref(0) // 剩余时间（秒）
+const isPomodoroRunning = ref(false)
+const isPomodoroFinished = ref(false)
+let pomodoroTimer = null
+
+// 番茄钟进度
+const pomodoroProgress = computed(() => {
+  if (pomodoroDuration.value === 0) return 0
+  return Math.round(((pomodoroDuration.value - remainingTime.value) / pomodoroDuration.value) * 100)
+})
+
+// 输入框聚焦状态
+const isInputFocused = ref(false)
+const contentInputRef = ref(null)
+
 // 写作内容
 const title = ref('')
 const content = ref('')
@@ -348,6 +476,75 @@ const formatTime = (seconds) => {
     return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
   }
   return `${m}:${String(s).padStart(2, '0')}`
+}
+
+// 番茄钟相关方法
+const startPractice = () => {
+  if (selectedPomodoro.value > 0) {
+    pomodoroDuration.value = selectedPomodoro.value * 60
+    remainingTime.value = pomodoroDuration.value
+    isPomodoroRunning.value = true
+    isPomodoroFinished.value = false
+    startPomodoroTimer()
+  }
+  showPomodoroSetup.value = false
+}
+
+const skipSetup = () => {
+  pomodoroDuration.value = 0
+  remainingTime.value = 0
+  showPomodoroSetup.value = false
+}
+
+const startPomodoroTimer = () => {
+  if (pomodoroTimer) {
+    clearInterval(pomodoroTimer)
+  }
+  pomodoroTimer = setInterval(() => {
+    if (remainingTime.value > 0 && isPomodoroRunning.value) {
+      remainingTime.value--
+      if (remainingTime.value === 0) {
+        isPomodoroFinished.value = true
+        isPomodoroRunning.value = false
+        showToast({
+          message: '🎉 心流时间结束！',
+          duration: 3000
+        })
+      }
+    }
+  }, 1000)
+}
+
+const pausePomodoro = () => {
+  isPomodoroRunning.value = false
+}
+
+const resumePomodoro = () => {
+  isPomodoroRunning.value = true
+}
+
+const resetPomodoro = () => {
+  showPomodoroSetup.value = true
+  isPomodoroFinished.value = false
+  isPomodoroRunning.value = false
+  remainingTime.value = 0
+  pomodoroDuration.value = 0
+  if (pomodoroTimer) {
+    clearInterval(pomodoroTimer)
+    pomodoroTimer = null
+  }
+}
+
+// 输入框聚焦/失焦处理
+const onInputFocus = () => {
+  isInputFocused.value = true
+}
+
+const onInputBlur = () => {
+  // 延迟一下再取消聚焦状态，避免点击其他按钮时闪烁
+  setTimeout(() => {
+    isInputFocused.value = false
+  }, 150)
 }
 
 // 格式化日期
@@ -555,6 +752,10 @@ onUnmounted(() => {
     clearInterval(timer)
     timer = null
   }
+  if (pomodoroTimer) {
+    clearInterval(pomodoroTimer)
+    pomodoroTimer = null
+  }
 })
 
 // AI 助手快捷操作
@@ -652,34 +853,42 @@ const scrollToBottom = () => {
 
 <style scoped>
 .free-practice-page {
-  min-height: 100vh;
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
   background-color: #fff;
   display: flex;
   flex-direction: column;
 }
 
-/* 确保导航栏不会被状态栏遮挡 */
-.free-practice-page :deep(.van-nav-bar) {
+/* 固定顶部导航栏 */
+.fixed-header {
+  flex-shrink: 0;
+  background: #fff;
   padding-top: env(safe-area-inset-top);
+  z-index: 100;
 }
 
-.practice-container {
+.fixed-header :deep(.van-nav-bar) {
+  background: #fff;
+}
+
+/* 中间写作区域 - 自动填充剩余空间 */
+.writing-area {
   flex: 1;
   display: flex;
   flex-direction: column;
-  padding-bottom: 120px;
-}
-
-.writing-area {
-  flex: 1;
-  padding: 16px;
+  overflow: hidden;
+  padding: 0 16px;
 }
 
 .title-input {
+  flex-shrink: 0;
   font-size: 20px;
   font-weight: 600;
-  padding: 8px 0;
-  margin-bottom: 8px;
+  padding: 12px 0 8px 0;
 }
 
 .title-input :deep(.van-field__control) {
@@ -687,27 +896,188 @@ const scrollToBottom = () => {
   font-weight: 600;
 }
 
+.content-wrapper {
+  flex: 1;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
 .content-input {
   font-size: 16px;
   line-height: 1.8;
+  height: 100%;
 }
 
 .content-input :deep(.van-field__control) {
   font-size: 16px;
   line-height: 1.8;
-  min-height: 400px;
+  height: 100% !important;
+  min-height: 100%;
 }
 
-.bottom-toolbar {
-  position: fixed;
-  bottom: 0;
-  left: 0;
-  right: 0;
+/* 固定底部工具栏 */
+.fixed-footer {
+  flex-shrink: 0;
   background: #fff;
   border-top: 1px solid #ebedf0;
+  padding: 8px 16px;
+  padding-bottom: calc(8px + env(safe-area-inset-bottom));
+  z-index: 100;
+}
+
+/* 番茄时间设置弹窗 */
+.pomodoro-setup {
+  padding: 24px 20px;
+}
+
+.setup-header {
+  text-align: center;
+  margin-bottom: 24px;
+}
+
+.setup-icon {
+  font-size: 48px;
+  display: block;
+  margin-bottom: 12px;
+}
+
+.setup-header h3 {
+  font-size: 20px;
+  font-weight: 600;
+  color: #323233;
+  margin: 0 0 8px 0;
+}
+
+.setup-header p {
+  font-size: 14px;
+  color: #969799;
+  margin: 0;
+}
+
+.duration-options {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 24px;
+}
+
+.duration-option {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 2px solid #ebedf0;
+  border-radius: 12px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.duration-option:active {
+  transform: scale(0.98);
+}
+
+.duration-option.active {
+  border-color: #667eea;
+  background: linear-gradient(135deg, rgba(102, 126, 234, 0.08) 0%, rgba(118, 75, 162, 0.08) 100%);
+}
+
+.duration-icon {
+  font-size: 24px;
+  width: 36px;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #f7f8fa;
+  border-radius: 8px;
+}
+
+.duration-option.active .duration-icon {
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+}
+
+.duration-label {
+  font-size: 16px;
+  font-weight: 600;
+  color: #323233;
+  flex: 1;
+}
+
+.duration-desc {
+  font-size: 12px;
+  color: #969799;
+}
+
+.duration-option.active .duration-label {
+  color: #667eea;
+}
+
+.setup-actions {
+  margin-top: 8px;
+}
+
+/* 番茄钟计时器显示 */
+.pomodoro-timer {
+  background: linear-gradient(135deg, #fff5f5 0%, #fff0f0 100%);
+  border-radius: 12px;
   padding: 12px 16px;
-  padding-bottom: calc(12px + env(safe-area-inset-bottom));
-  z-index: 999;
+  margin-bottom: 12px;
+}
+
+.timer-content {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.timer-icon {
+  font-size: 20px;
+}
+
+.timer-label {
+  font-size: 13px;
+  color: #969799;
+}
+
+.timer-value {
+  flex: 1;
+  font-size: 20px;
+  font-weight: 600;
+  color: #323233;
+  font-family: 'SF Mono', Monaco, monospace;
+}
+
+.timer-value.warning {
+  color: #ee0a24;
+  animation: pulse 1s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.6; }
+}
+
+/* 番茄钟完成提示 */
+.pomodoro-finished {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  background: linear-gradient(135deg, #e8f8e8 0%, #d4f4d4 100%);
+  border-radius: 12px;
+  padding: 12px 16px;
+  margin-bottom: 12px;
+}
+
+.finish-icon {
+  font-size: 24px;
+}
+
+.finish-text {
+  font-size: 15px;
+  font-weight: 500;
+  color: #07c160;
 }
 
 .stats-bar {

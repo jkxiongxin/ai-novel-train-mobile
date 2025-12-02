@@ -49,15 +49,17 @@ function generateSpellingHint(word, difficulty) {
   switch (difficulty) {
     case 'easy':
       // 显示首字母和字数
-      return `${chars[0]}${'_'.repeat(chars.length - 1)} (${chars.length}字)`
+      return `${word.length}字，首字母：${word[0]}`
     case 'medium':
-      // 只显示字数
-      return `${'_'.repeat(chars.length)} (${chars.length}字)`
+      // 显示部分字符
+      const showCount = Math.ceil(word.length / 3)
+      const hiddenCount = word.length - showCount
+      return `${word.substring(0, showCount)}${'*'.repeat(hiddenCount)}`
     case 'hard':
-      // 无提示
-      return ''
+      // 只显示字数
+      return `${word.length}字`
     default:
-      return `(${chars.length}字)`
+      return ''
   }
 }
 
@@ -69,45 +71,30 @@ function generateSpellingHint(word, difficulty) {
  */
 export function generateMatchingQuestions(words, options = {}) {
   const {
-    count = 10,
-    mode = 'single', // single, multiple, drag
-    optionCount = 4  // 选项数量
+    count = 5,
+    difficulty = 'medium'
   } = options
 
-  if (words.length < optionCount) {
-    throw new Error('词汇数量不足，无法生成匹配题目')
-  }
-
-  const selectedWords = shuffleArray([...words]).slice(0, Math.min(count, words.length))
+  // 随机选择词汇，至少需要4个
+  const selectedWords = shuffleArray([...words]).slice(0, Math.max(4, Math.min(count, words.length)))
   
   return selectedWords.map((word, index) => {
-    // 获取干扰选项
-    const otherWords = words.filter(w => w.id !== word.id)
-    const distractors = shuffleArray(otherWords)
-      .slice(0, optionCount - 1)
-      .map(w => ({
-        id: w.id,
-        text: w.definition,
-        word: w.word
-      }))
-    
-    // 构建选项
-    const options = shuffleArray([
-      { id: word.id, text: word.definition, word: word.word, isCorrect: true },
-      ...distractors.map(d => ({ ...d, isCorrect: false }))
+    // 生成3个错误选项
+    const wrongOptions = generateWrongOptions(word, selectedWords, 3)
+    const allOptions = shuffleArray([
+      { id: word.id, text: word.definition, isCorrect: true },
+      ...wrongOptions
     ])
 
     return {
       id: `matching_${Date.now()}_${index}`,
       type: 'matching',
-      mode,
       wordId: word.id,
       word: word.word,
       pronunciation: word.pronunciation || '',
-      correctAnswer: word.definition,
       correctWordId: word.id,
-      options,
-      userAnswer: null,
+      options: allOptions,
+      userAnswer: '',
       isCorrect: null,
       timeSpent: 0
     }
@@ -115,15 +102,29 @@ export function generateMatchingQuestions(words, options = {}) {
 }
 
 /**
+ * 生成错误选项
+ */
+function generateWrongOptions(correctWord, allWords, count) {
+  const wrongWords = allWords.filter(w => w.id !== correctWord.id)
+  const selected = shuffleArray(wrongWords).slice(0, count)
+  
+  return selected.map(word => ({
+    id: word.id,
+    text: word.definition,
+    isCorrect: false
+  }))
+}
+
+/**
  * 生成用法练习题目
  * @param {Array} words - 词汇列表
  * @param {Object} options - 配置选项
- * @returns {Promise<Array>} 练习题目列表
+ * @returns {Array} 练习题目列表
  */
-export async function generateUsageQuestions(words, options = {}) {
+export function generateUsageQuestions(words, options = {}) {
   const {
     count = 5,
-    mode = 'fill' // fill, compose, correct
+    mode = 'compose' // 只支持compose模式，不需要AI
   } = options
 
   const selectedWords = shuffleArray([...words]).slice(0, Math.min(count, words.length))
@@ -132,201 +133,109 @@ export async function generateUsageQuestions(words, options = {}) {
   for (let i = 0; i < selectedWords.length; i++) {
     const word = selectedWords[i]
     
-    try {
-      let question
-      
-      if (mode === 'fill') {
-        // 生成填空题
-        question = await generateFillBlankQuestion(word, i)
-      } else if (mode === 'compose') {
-        // 生成造句题
-        question = {
-          id: `usage_compose_${Date.now()}_${i}`,
-          type: 'usage',
-          mode: 'compose',
-          wordId: word.id,
-          word: word.word,
-          definition: word.definition,
-          prompt: `请用"${word.word}"造一个句子，体现其含义。`,
-          hint: word.usage || `提示：${word.definition}`,
-          userAnswer: '',
-          isCorrect: null,
-          aiEvaluation: null,
-          timeSpent: 0
-        }
-      } else if (mode === 'correct') {
-        // 生成改错题
-        question = await generateCorrectionQuestion(word, i)
-      }
-      
-      if (question) {
-        questions.push(question)
-      }
-    } catch (error) {
-      console.error(`生成用法题目失败:`, error)
-      // 继续处理下一个词汇
+    // 只生成造句题，不需要AI参与
+    const question = {
+      id: `usage_compose_${Date.now()}_${i}`,
+      type: 'usage',
+      mode: 'compose',
+      wordId: word.id,
+      word: word.word,
+      definition: word.definition,
+      prompt: `请用"${word.word}"造一个句子，体现其含义。`,
+      hint: word.usage || `提示：${word.definition}`,
+      example: word.examples?.[0] || '',
+      userAnswer: '',
+      isCorrect: null,
+      aiEvaluation: null,
+      timeSpent: 0
     }
+    
+    questions.push(question)
   }
 
   return questions
 }
 
 /**
- * 生成填空题
+ * 生成综合测试题目
+ * @param {Array} words - 词汇列表
+ * @param {Object} options - 配置选项
+ * @returns {Object} 测试套件
  */
-async function generateFillBlankQuestion(word, index) {
-  const systemPrompt = `你是一位中文教育专家，请根据给定的词汇生成一道填空题。
-
-要求：
-1. 句子要自然流畅，适合该词汇的使用场景
-2. 空格处只能填入该词汇
-3. 句子不要太长，15-30字为宜
-
-请以JSON格式返回：
-{
-  "sentence": "含有空格的句子，用____表示空格位置",
-  "context": "简短的场景说明（可选）"
-}
-
-只返回JSON，不要其他内容。`
-
-  const userPrompt = `词汇：${word.word}
-释义：${word.definition}
-${word.examples?.length ? `参考例句：${word.examples[0]}` : ''}
-
-请生成一道填空题。`
-
-  try {
-    const response = await callAI('dictionary_search', [
-      { role: 'system', content: systemPrompt },
-      { role: 'user', content: userPrompt }
-    ], { maxTokens: 500 })
-
-    const jsonMatch = response.match(/\{[\s\S]*\}/)
-    if (jsonMatch) {
-      const result = JSON.parse(jsonMatch[0])
-      return {
-        id: `usage_fill_${Date.now()}_${index}`,
-        type: 'usage',
-        mode: 'fill',
-        wordId: word.id,
-        word: word.word,
-        definition: word.definition,
-        sentence: result.sentence,
-        context: result.context || '',
-        correctAnswer: word.word,
-        userAnswer: '',
-        isCorrect: null,
-        timeSpent: 0
-      }
+export async function generateComprehensiveTest(words, options = {}) {
+  const {
+    totalQuestions = 20,
+    distribution = {
+      spelling: 0.3,
+      matching: 0.3,
+      usage: 0.4
     }
-  } catch (error) {
-    console.error('生成填空题失败:', error)
+  } = options
+
+  const questions = []
+  const wordPool = shuffleArray([...words])
+
+  // 计算各类型题目数量
+  const spellingCount = Math.floor(totalQuestions * distribution.spelling)
+  const matchingCount = Math.floor(totalQuestions * distribution.matching)
+  const usageCount = totalQuestions - spellingCount - matchingCount
+
+  // 生成拼写题
+  if (spellingCount > 0) {
+    const spellingWords = wordPool.splice(0, spellingCount)
+    questions.push(...generateSpellingQuestions(spellingWords, { count: spellingCount }))
   }
 
-  // 如果AI生成失败，使用简单的模板
+  // 生成匹配题
+  if (matchingCount > 0) {
+    const matchingWords = wordPool.splice(0, matchingCount)
+    questions.push(...generateMatchingQuestions(matchingWords, { count: matchingCount }))
+  }
+
+  // 生成用法题
+  if (usageCount > 0) {
+    const usageWords = wordPool.splice(0, usageCount)
+    questions.push(...await generateUsageQuestions(usageWords, { count: usageCount }))
+  }
+
   return {
-    id: `usage_fill_${Date.now()}_${index}`,
-    type: 'usage',
-    mode: 'fill',
-    wordId: word.id,
-    word: word.word,
-    definition: word.definition,
-    sentence: word.examples?.[0]?.replace(word.word, '____') || `这个情况可以用"____"来形容。`,
-    context: '',
-    correctAnswer: word.word,
-    userAnswer: '',
-    isCorrect: null,
-    timeSpent: 0
+    questions: shuffleArray(questions),
+    totalTime: questions.length * 60, // 每题60秒
+    passScore: 60
   }
 }
 
 /**
- * 生成改错题
+ * AI评估造句答案
+ * @param {Object} question - 题目信息
+ * @param {string} answer - 用户答案
+ * @returns {Object} 评估结果
  */
-async function generateCorrectionQuestion(word, index) {
-  const systemPrompt = `你是一位中文教育专家，请生成一道词汇用法改错题。
+export async function evaluateUsageAnswer(question, answer) {
+  const systemPrompt = `你是一位专业的中文教育专家，擅长评估学生的造句能力。
 
-要求：
-1. 生成一个使用该词汇但用法错误的句子
-2. 错误可以是：词义理解错误、搭配不当、语境不合适
-3. 错误要有一定迷惑性但能被识别
+请根据以下信息评估学生的造句：
 
-请以JSON格式返回：
-{
-  "wrongSentence": "包含错误用法的句子",
-  "errorType": "错误类型说明",
-  "correctSentence": "正确的句子",
-  "explanation": "错误原因解释"
-}
-
-只返回JSON，不要其他内容。`
-
-  const userPrompt = `词汇：${word.word}
-释义：${word.definition}
-正确用法示例：${word.examples?.[0] || '无'}
-
-请生成一道改错题。`
-
-  try {
-    const response = await callAI('dictionary_search', [
-      { role: 'system', content: systemPrompt },
-      { role: 'user', content: userPrompt }
-    ], { maxTokens: 500 })
-
-    const jsonMatch = response.match(/\{[\s\S]*\}/)
-    if (jsonMatch) {
-      const result = JSON.parse(jsonMatch[0])
-      return {
-        id: `usage_correct_${Date.now()}_${index}`,
-        type: 'usage',
-        mode: 'correct',
-        wordId: word.id,
-        word: word.word,
-        definition: word.definition,
-        wrongSentence: result.wrongSentence,
-        errorType: result.errorType,
-        correctAnswer: result.correctSentence,
-        explanation: result.explanation,
-        userAnswer: '',
-        isCorrect: null,
-        timeSpent: 0
-      }
-    }
-  } catch (error) {
-    console.error('生成改错题失败:', error)
-  }
-
-  return null
-}
-
-/**
- * 评估造句答案
- * @param {Object} question - 题目
- * @param {string} userAnswer - 用户答案
- * @returns {Promise<Object>} 评估结果
- */
-export async function evaluateComposition(question, userAnswer) {
-  const systemPrompt = `你是一位中文教育专家，请评估学生的造句是否正确使用了指定词汇。
-
-评估标准：
 1. 词汇使用是否正确
-2. 句子是否通顺
+2. 句子是否通顺自然
 3. 是否体现了词汇的含义
+4. 语法是否正确
 
-请以JSON格式返回：
+请以JSON格式返回评估结果：
 {
-  "isCorrect": true/false,
   "score": 0-100,
-  "feedback": "详细评语",
-  "suggestion": "改进建议（如果需要）"
+  "isCorrect": true/false,
+  "feedback": "具体的反馈意见",
+  "suggestions": ["改进建议1", "改进建议2"],
+  "highlights": ["做得好的地方1", "做得好的地方2"]
 }
 
 只返回JSON，不要其他内容。`
 
-  const userPrompt = `词汇：${question.word}
-释义：${question.definition}
-学生造句：${userAnswer}
+  const userPrompt = `目标词汇：${question.word}
+词汇释义：${question.definition}
+${question.example ? `参考例句：${question.example}` : ''}
+学生造句：${answer}
 
 请评估这个造句。`
 
@@ -334,261 +243,203 @@ export async function evaluateComposition(question, userAnswer) {
     const response = await callAI('dictionary_search', [
       { role: 'system', content: systemPrompt },
       { role: 'user', content: userPrompt }
-    ], { maxTokens: 500 })
+    ], { maxTokens: 800 })
 
     const jsonMatch = response.match(/\{[\s\S]*\}/)
     if (jsonMatch) {
       return JSON.parse(jsonMatch[0])
     }
+    
+    // 如果AI返回格式错误，返回默认评估
+    return {
+      score: answer.includes(question.word) ? 60 : 30,
+      isCorrect: answer.includes(question.word),
+      feedback: '系统评估中出现问题，请稍后再试。',
+      suggestions: ['确保句子包含目标词汇', '检查句子是否通顺'],
+      highlights: []
+    }
   } catch (error) {
-    console.error('评估造句失败:', error)
-  }
-
-  return {
-    isCorrect: userAnswer.includes(question.word),
-    score: userAnswer.includes(question.word) ? 60 : 0,
-    feedback: userAnswer.includes(question.word) ? '包含了目标词汇' : '句子中未使用目标词汇',
-    suggestion: ''
-  }
-}
-
-/**
- * 生成综合测试
- * @param {Array} words - 词汇列表
- * @param {Object} options - 配置选项
- * @returns {Promise<Object>} 测试数据
- */
-export async function generateComprehensiveTest(words, options = {}) {
-  const {
-    totalQuestions = 20,
-    spellingRatio = 0.25,
-    matchingRatio = 0.40,
-    usageRatio = 0.25,
-    comprehensiveRatio = 0.10
-  } = options
-
-  const spellingCount = Math.floor(totalQuestions * spellingRatio)
-  const matchingCount = Math.floor(totalQuestions * matchingRatio)
-  const usageCount = Math.floor(totalQuestions * usageRatio)
-  const comprehensiveCount = totalQuestions - spellingCount - matchingCount - usageCount
-
-  // 确保有足够的词汇
-  if (words.length < totalQuestions) {
-    throw new Error(`词汇数量不足，需要至少${totalQuestions}个词汇`)
-  }
-
-  // 分配词汇给不同题型
-  const shuffledWords = shuffleArray([...words])
-  let wordIndex = 0
-
-  const spellingWords = shuffledWords.slice(wordIndex, wordIndex + spellingCount)
-  wordIndex += spellingCount
-
-  const matchingWords = shuffledWords.slice(wordIndex, wordIndex + matchingCount)
-  wordIndex += matchingCount
-
-  const usageWords = shuffledWords.slice(wordIndex, wordIndex + usageCount)
-  wordIndex += usageCount
-
-  const comprehensiveWords = shuffledWords.slice(wordIndex, wordIndex + comprehensiveCount)
-
-  // 生成各类题目
-  const [spellingQuestions, matchingQuestions, usageQuestions] = await Promise.all([
-    Promise.resolve(generateSpellingQuestions(spellingWords, { count: spellingCount, difficulty: 'medium' })),
-    Promise.resolve(generateMatchingQuestions(matchingWords, { count: matchingCount })),
-    generateUsageQuestions(usageWords, { count: usageCount, mode: 'fill' })
-  ])
-
-  // 生成综合应用题
-  const comprehensiveQuestions = comprehensiveWords.map((word, index) => ({
-    id: `comprehensive_${Date.now()}_${index}`,
-    type: 'comprehensive',
-    wordId: word.id,
-    word: word.word,
-    definition: word.definition,
-    prompt: `请简要说明"${word.word}"的含义，并举一个使用例子。`,
-    userAnswer: '',
-    isCorrect: null,
-    aiEvaluation: null,
-    timeSpent: 0,
-    maxScore: 10
-  }))
-
-  // 合并所有题目
-  const allQuestions = [
-    ...spellingQuestions.map(q => ({ ...q, section: 'spelling', maxScore: 5 })),
-    ...matchingQuestions.map(q => ({ ...q, section: 'matching', maxScore: 5 })),
-    ...usageQuestions.map(q => ({ ...q, section: 'usage', maxScore: 5 })),
-    ...comprehensiveQuestions.map(q => ({ ...q, section: 'comprehensive' }))
-  ]
-
-  return {
-    id: `test_${Date.now()}`,
-    title: '词汇综合测试',
-    totalQuestions: allQuestions.length,
-    questions: allQuestions,
-    sections: {
-      spelling: { count: spellingQuestions.length, maxScore: spellingQuestions.length * 5 },
-      matching: { count: matchingQuestions.length, maxScore: matchingQuestions.length * 5 },
-      usage: { count: usageQuestions.length, maxScore: usageQuestions.length * 5 },
-      comprehensive: { count: comprehensiveQuestions.length, maxScore: comprehensiveQuestions.length * 10 }
-    },
-    maxScore: spellingQuestions.length * 5 + matchingQuestions.length * 5 + 
-              usageQuestions.length * 5 + comprehensiveQuestions.length * 10,
-    createdAt: Date.now()
+    console.error('AI评估失败:', error)
+    
+    // 如果AI调用失败，返回简单评估
+    return {
+      score: answer.includes(question.word) ? 60 : 30,
+      isCorrect: answer.includes(question.word),
+      feedback: '评估服务暂时不可用。',
+      suggestions: ['确保句子包含目标词汇'],
+      highlights: []
+    }
   }
 }
 
 /**
  * 计算练习结果
  * @param {Array} questions - 题目列表
- * @returns {Object} 结果统计
+ * @returns {Object} 练习结果
  */
 export function calculatePracticeResult(questions) {
   const total = questions.length
-  const correct = questions.filter(q => q.isCorrect === true).length
-  const wrong = questions.filter(q => q.isCorrect === false).length
-  const unanswered = total - correct - wrong
+  const correct = questions.filter(q => q.isCorrect).length
+  const incorrect = total - correct
+  const score = Math.round((correct / total) * 100)
   
+  // 计算平均答题时间
   const totalTime = questions.reduce((sum, q) => sum + (q.timeSpent || 0), 0)
-  const accuracy = total > 0 ? Math.round((correct / total) * 100) : 0
-
-  // 计算得分
-  let score = 0
-  let maxScore = 0
+  const avgTime = Math.round(totalTime / total)
+  
+  // 按类型统计
+  const typeStats = {}
   questions.forEach(q => {
-    const qMaxScore = q.maxScore || 5
-    maxScore += qMaxScore
+    const type = q.type
+    if (!typeStats[type]) {
+      typeStats[type] = { total: 0, correct: 0 }
+    }
+    typeStats[type].total++
     if (q.isCorrect) {
-      score += qMaxScore
+      typeStats[type].correct++
     }
   })
-
-  // 计算等级
-  let grade = 'D'
-  if (accuracy >= 90) grade = 'S'
-  else if (accuracy >= 80) grade = 'A'
-  else if (accuracy >= 70) grade = 'B'
-  else if (accuracy >= 60) grade = 'C'
-
+  
+  // 生成评语
+  let comment = ''
+  if (score >= 90) {
+    comment = '非常棒！你的词汇掌握得很好！'
+  } else if (score >= 80) {
+    comment = '很好！继续保持！'
+  } else if (score >= 70) {
+    comment = '不错！还有进步空间。'
+  } else if (score >= 60) {
+    comment = '及格了，但还需要更多练习。'
+  } else {
+    comment = '需要加强练习，不要灰心！'
+  }
+  
   return {
     total,
     correct,
-    wrong,
-    unanswered,
-    accuracy,
+    incorrect,
     score,
-    maxScore,
-    grade,
-    totalTime,
-    averageTime: total > 0 ? Math.round(totalTime / total) : 0
+    avgTime,
+    typeStats,
+    comment,
+    questions: questions.map(q => ({
+      id: q.id,
+      type: q.type,
+      word: q.word,
+      userAnswer: q.userAnswer,
+      isCorrect: q.isCorrect,
+      timeSpent: q.timeSpent,
+      aiEvaluation: q.aiEvaluation
+    }))
   }
 }
 
 /**
- * 计算艾宾浩斯复习时间
- * @param {Date} lastReview - 上次复习时间
- * @param {number} stage - 当前阶段 (1-5)
- * @returns {Date} 下次复习时间
- */
-export function calculateNextReview(lastReview, stage) {
-  const intervals = [1, 3, 7, 14, 30] // 复习间隔天数
-  const days = intervals[Math.min(stage - 1, intervals.length - 1)]
-  
-  const nextReview = new Date(lastReview)
-  nextReview.setDate(nextReview.getDate() + days)
-  
-  return nextReview
-}
-
-/**
- * 判断词汇是否需要复习
- * @param {Object} wordProgress - 词汇学习进度
- * @returns {boolean} 是否需要复习
- */
-export function needsReview(wordProgress) {
-  if (!wordProgress.nextReview) return true
-  return new Date() >= new Date(wordProgress.nextReview)
-}
-
-/**
- * 获取需要复习的词汇
- * @param {Array} wordProgress - 词汇进度列表
- * @returns {Array} 需要复习的词汇ID列表
- */
-export function getWordsNeedingReview(wordProgress) {
-  const now = new Date()
-  return wordProgress
-    .filter(wp => !wp.nextReview || new Date(wp.nextReview) <= now)
-    .sort((a, b) => {
-      // 优先复习掌握度低的
-      return (a.masteryLevel || 0) - (b.masteryLevel || 0)
-    })
-}
-
-/**
- * 更新掌握度
+ * 更新词汇掌握度
  * @param {Object} progress - 当前进度
  * @param {boolean} isCorrect - 是否回答正确
  * @returns {Object} 更新后的进度
  */
 export function updateMasteryLevel(progress, isCorrect) {
-  const practiceCount = (progress.practiceCount || 0) + 1
-  const correctCount = (progress.correctCount || 0) + (isCorrect ? 1 : 0)
+  const updated = { ...progress }
   
-  // 基础掌握度
-  let masteryLevel = Math.round((correctCount / practiceCount) * 100)
-  
-  // 连续正确/错误调整
+  // 更新练习次数和正确次数
+  updated.practiceCount = (updated.practiceCount || 0) + 1
   if (isCorrect) {
-    progress.consecutiveCorrect = (progress.consecutiveCorrect || 0) + 1
-    progress.consecutiveWrong = 0
-    // 连续正确加分
-    if (progress.consecutiveCorrect >= 3) {
-      masteryLevel = Math.min(100, masteryLevel + 5)
-    }
+    updated.correctCount = (updated.correctCount || 0) + 1
+    updated.consecutiveCorrect = (updated.consecutiveCorrect || 0) + 1
+    updated.consecutiveWrong = 0
   } else {
-    progress.consecutiveWrong = (progress.consecutiveWrong || 0) + 1
-    progress.consecutiveCorrect = 0
-    // 连续错误扣分
-    if (progress.consecutiveWrong >= 2) {
-      masteryLevel = Math.max(0, masteryLevel - 10)
-    }
+    updated.consecutiveWrong = (updated.consecutiveWrong || 0) + 1
+    updated.consecutiveCorrect = 0
   }
-
-  // 确定学习状态
-  let status = 'learning'
-  if (masteryLevel === 0) status = 'new'
-  else if (masteryLevel >= 80) status = 'mastered'
-
-  // 计算复习阶段
-  let reviewStage = progress.reviewStage || 1
-  if (isCorrect && masteryLevel >= 60) {
-    reviewStage = Math.min(5, reviewStage + 1)
-  } else if (!isCorrect) {
-    reviewStage = Math.max(1, reviewStage - 1)
+  
+  // 计算准确率
+  const accuracy = updated.correctCount / updated.practiceCount
+  
+  // 更新掌握度（0-100）
+  if (isCorrect) {
+    // 正确时增加掌握度
+    const increase = Math.min(10, 5 + updated.consecutiveCorrect * 2)
+    updated.masteryLevel = Math.min(100, (updated.masteryLevel || 0) + increase)
+  } else {
+    // 错误时降低掌握度
+    const decrease = Math.min(15, 5 + updated.consecutiveWrong * 3)
+    updated.masteryLevel = Math.max(0, (updated.masteryLevel || 0) - decrease)
   }
-
-  return {
-    ...progress,
-    practiceCount,
-    correctCount,
-    masteryLevel,
-    status,
-    reviewStage,
-    lastReview: new Date().toISOString(),
-    nextReview: calculateNextReview(new Date(), reviewStage).toISOString()
+  
+  // 更新状态
+  if (updated.masteryLevel >= 80) {
+    updated.status = 'mastered'
+  } else if (updated.masteryLevel > 0) {
+    updated.status = 'learning'
+  } else {
+    updated.status = 'new'
   }
+  
+  // 更新复习阶段
+  if (isCorrect) {
+    updated.reviewStage = Math.min(5, (updated.reviewStage || 1) + 1)
+  } else {
+    updated.reviewStage = Math.max(1, (updated.reviewStage || 1) - 1)
+  }
+  
+  // 计算下次复习时间
+  updated.nextReview = calculateNextReview(updated)
+  updated.lastReview = new Date().toISOString()
+  
+  return updated
 }
 
 /**
- * 数组随机排序
+ * 计算下次复习时间
+ * @param {Object} progress - 学习进度
+ * @returns {string} 下次复习时间的ISO字符串
+ */
+export function calculateNextReview(progress) {
+  const now = new Date()
+  const stage = progress.reviewStage || 1
+  const mastery = progress.masteryLevel || 0
+  
+  // 根据复习阶段和掌握度计算间隔
+  let hours = 0
+  
+  if (mastery >= 80) {
+    // 已掌握：间隔较长
+    hours = stage * 24 * 3 // 每阶段3天
+  } else if (mastery >= 60) {
+    // 熟悉：中等间隔
+    hours = stage * 24 // 每阶段1天
+  } else if (mastery >= 30) {
+    // 学习中：较短间隔
+    hours = stage * 12 // 每阶段12小时
+  } else {
+    // 新词汇：很短间隔
+    hours = stage * 4 // 每阶段4小时
+  }
+  
+  // 如果连续错误，缩短间隔
+  if (progress.consecutiveWrong > 0) {
+    hours = Math.max(2, hours / (progress.consecutiveWrong + 1))
+  }
+  
+  // 如果连续正确，延长间隔
+  if (progress.consecutiveCorrect > 2) {
+    hours = hours * (1 + progress.consecutiveCorrect * 0.2)
+  }
+  
+  const nextReview = new Date(now.getTime() + hours * 60 * 60 * 1000)
+  return nextReview.toISOString()
+}
+
+/**
+ * 工具函数：随机打乱数组
  */
 function shuffleArray(array) {
-  const result = [...array]
-  for (let i = result.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [result[i], result[j]] = [result[j], result[i]]
+  const newArray = [...array]
+  for (let i = newArray.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1))
+    ;[newArray[i], newArray[j]] = [newArray[j], newArray[i]]
   }
-  return result
+  return newArray
 }

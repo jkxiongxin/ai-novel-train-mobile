@@ -26,7 +26,13 @@
     </div>
 
     <!-- 练习内容 -->
-    <div v-else-if="questions.length > 0" class="practice-content">
+    <div 
+      v-else-if="questions.length > 0" 
+      class="practice-content"
+      @touchstart="handleTouchStart"
+      @touchmove="handleTouchMove"
+      @touchend="handleTouchEnd"
+    >
       <transition name="slide-fade" mode="out-in">
         <div :key="currentIndex" class="question-wrapper">
           <!-- 拼写练习 -->
@@ -122,7 +128,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useVocabularyStore } from '@/stores/vocabulary'
 import { showToast, showLoadingToast, closeToast } from 'vant'
@@ -131,7 +137,8 @@ import {
   generateMatchingQuestions,
   generateUsageQuestions,
   generateComprehensiveTest,
-  calculatePracticeResult
+  calculatePracticeResult,
+  evaluateUsageAnswer
 } from '@/utils/vocabularyPracticeService'
 
 // 子组件
@@ -152,6 +159,13 @@ const showAnswer = ref(false)
 const showExitDialog = ref(false)
 const startTime = ref(null)
 const questionStartTime = ref(null)
+
+// 触摸滑动相关
+const touchStartX = ref(0)
+const touchStartY = ref(0)
+const touchEndX = ref(0)
+const touchEndY = ref(0)
+const isSwiping = ref(false)
 
 // 当前题目
 const currentQuestion = computed(() => questions.value[currentIndex.value] || {})
@@ -224,8 +238,23 @@ const submitAnswer = async () => {
     if (q.mode === 'fill') {
       q.isCorrect = q.userAnswer.trim() === q.correctAnswer
     } else if (q.mode === 'compose') {
-      // 造句题需要AI评估，暂时简单判断
-      q.isCorrect = q.userAnswer.includes(q.word)
+      // 造句题使用AI评估
+      try {
+        const evaluation = await evaluateUsageAnswer(q, q.userAnswer)
+        q.aiEvaluation = evaluation
+        q.isCorrect = evaluation.isCorrect
+      } catch (error) {
+        console.error('AI评估失败:', error)
+        // 如果AI评估失败，使用简单判断
+        q.isCorrect = q.userAnswer.includes(q.word)
+        q.aiEvaluation = {
+          score: q.isCorrect ? 60 : 30,
+          isCorrect: q.isCorrect,
+          feedback: '评估服务暂时不可用，已使用简单判断。',
+          suggestions: ['确保句子包含目标词汇'],
+          highlights: []
+        }
+      }
     } else if (q.mode === 'correct') {
       q.isCorrect = q.userAnswer.trim() === q.correctAnswer
     }
@@ -252,6 +281,65 @@ const nextQuestion = () => {
     showAnswer.value = false
     questionStartTime.value = Date.now()
   }
+}
+
+// 上一题（仅在已提交答案时可用）
+const prevQuestion = () => {
+  if (currentIndex.value > 0) {
+    currentIndex.value--
+    showAnswer.value = true // 显示上一题的答案
+  }
+}
+
+// 触摸开始
+const handleTouchStart = (event) => {
+  touchStartX.value = event.touches[0].clientX
+  touchStartY.value = event.touches[0].clientY
+  isSwiping.value = false
+}
+
+// 触摸移动
+const handleTouchMove = (event) => {
+  if (!touchStartX.value || !touchStartY.value) return
+  
+  const touchCurrentX = event.touches[0].clientX
+  const touchCurrentY = event.touches[0].clientY
+  const diffX = touchStartX.value - touchCurrentX
+  const diffY = touchStartY.value - touchCurrentY
+  
+  // 判断是否为水平滑动
+  if (Math.abs(diffX) > Math.abs(diffY)) {
+    isSwiping.value = true
+  }
+}
+
+// 触摸结束
+const handleTouchEnd = (event) => {
+  touchEndX.value = event.changedTouches[0].clientX
+  touchEndY.value = event.changedTouches[0].clientY
+  
+  const diffX = touchStartX.value - touchEndX.value
+  const diffY = touchStartY.value - touchEndY.value
+  
+  // 判断滑动方向和距离（水平滑动距离大于50px，且水平滑动距离大于垂直滑动距离）
+  if (Math.abs(diffX) > 50 && Math.abs(diffX) > Math.abs(diffY)) {
+    if (diffX > 0) {
+      // 向左滑动，下一题
+      if (showAnswer.value) {
+        nextQuestion()
+      }
+    } else {
+      // 向右滑动，上一题（仅在已提交答案时）
+      if (showAnswer.value) {
+        prevQuestion()
+      }
+    }
+  }
+  
+  // 重置状态
+  isSwiping.value = false
+  touchStartX.value = 0
+  touchStartY.value = 0
 }
 
 // 完成练习
@@ -301,15 +389,15 @@ const initPractice = async () => {
       const sourceList = sources.split(',')
       availableWords = availableWords.filter(word => {
         const progress = vocabularyStore.getWordProgress(word.id)
-        if (sourceList.includes('new') && progress.status === 'new') return true
-        if (sourceList.includes('learning') && progress.status === 'learning') return true
+        if (sourceList.includes('new') && (!progress || progress.status === 'new' || progress.masteryLevel === 0)) return true
+        if (sourceList.includes('learning') && progress && progress.status === 'learning') return true
         if (sourceList.includes('review') && vocabularyStore.wordsNeedingReview.some(w => w.id === word.id)) return true
         return sourceList.includes('all')
       })
     }
 
     // 检查词汇数量
-    if (availableWords.length < 5) {
+    if (availableWords.length < 4) {
       showToast('可用词汇不足，请先添加更多词汇')
       router.back()
       return
@@ -318,49 +406,88 @@ const initPractice = async () => {
     // 根据类型生成题目
     if (type === 'spelling') {
       questions.value = generateSpellingQuestions(availableWords, {
-        count: wordCount,
+        count: Math.min(wordCount, availableWords.length),
         difficulty: difficulty || 'medium'
       })
     } else if (type === 'matching') {
+      // 词义匹配题需要至少4个词汇来生成选项
+      if (availableWords.length < 4) {
+        showToast('词义匹配需要至少4个词汇')
+        router.back()
+        return
+      }
       questions.value = generateMatchingQuestions(availableWords, {
-        count: wordCount
+        count: Math.min(wordCount, availableWords.length)
       })
     } else if (type === 'usage') {
-      questions.value = await generateUsageQuestions(availableWords, {
-        count: Math.min(wordCount, 10), // 用法题数量限制
-        mode: 'fill'
+      // 用法练习
+      const usageCount = Math.min(wordCount, 10, availableWords.length)
+      questions.value = generateUsageQuestions(availableWords, {
+        count: usageCount,
+        mode: 'compose'
       })
     } else if (type === 'comprehensive') {
+      // 综合测试需要足够的词汇
+      if (availableWords.length < 20) {
+        showToast('综合测试需要至少20个词汇')
+        router.back()
+        return
+      }
       const test = await generateComprehensiveTest(availableWords, {
         totalQuestions: wordCount
       })
       questions.value = test.questions
     } else if (type === 'review') {
       // 复习模式：混合题型
-      const reviewWords = vocabularyStore.wordsNeedingReview.slice(0, wordCount)
-      const half = Math.ceil(reviewWords.length / 2)
+      let reviewWords = vocabularyStore.wordsNeedingReview.slice(0, wordCount)
       
-      const spellingQs = generateSpellingQuestions(reviewWords.slice(0, half), {
+      // 如果待复习词汇不足，使用全部词汇
+      if (reviewWords.length < 4) {
+        reviewWords = shuffleArray([...availableWords]).slice(0, wordCount)
+      }
+      
+      // 确保有足够词汇
+      if (reviewWords.length < 4) {
+        showToast('可用词汇不足')
+        router.back()
+        return
+      }
+      
+      // 混合拼写和匹配题
+      const half = Math.ceil(reviewWords.length / 2)
+      const spellingWords = reviewWords.slice(0, half)
+      const matchingWords = reviewWords
+      
+      const spellingQs = generateSpellingQuestions(spellingWords, {
         count: half,
         difficulty: 'medium'
       })
-      const matchingQs = generateMatchingQuestions(reviewWords.slice(half), {
-        count: reviewWords.length - half
+      const matchingQs = generateMatchingQuestions(matchingWords, {
+        count: Math.min(reviewWords.length - half, matchingWords.length)
       })
       
       questions.value = shuffleArray([...spellingQs, ...matchingQs])
     } else {
       // 快速练习：混合题型
-      const half = Math.ceil(wordCount / 2)
+      const actualCount = Math.min(wordCount, availableWords.length)
+      const half = Math.ceil(actualCount / 2)
+      
       const spellingQs = generateSpellingQuestions(availableWords, {
         count: half,
         difficulty: 'medium'
       })
       const matchingQs = generateMatchingQuestions(availableWords, {
-        count: wordCount - half
+        count: actualCount - half
       })
       
       questions.value = shuffleArray([...spellingQs, ...matchingQs])
+    }
+
+    // 确保生成了题目
+    if (questions.value.length === 0) {
+      showToast('题目生成失败，请重试')
+      router.back()
+      return
     }
 
     startTime.value = Date.now()
@@ -384,6 +511,24 @@ function shuffleArray(array) {
   }
   return result
 }
+
+// 监听路由变化，重新初始化练习
+watch(
+  () => route.query.type,
+  async (newType, oldType) => {
+    if (newType !== oldType) {
+      // 重置状态
+      questions.value = []
+      currentIndex.value = 0
+      showAnswer.value = false
+      loading.value = true
+      
+      // 重新初始化练习
+      await initPractice()
+    }
+  },
+  { immediate: false }
+)
 
 onMounted(async () => {
   await vocabularyStore.init()
@@ -419,6 +564,7 @@ onMounted(async () => {
   display: flex;
   flex-direction: column;
   padding: 16px;
+  touch-action: pan-y; /* 允许垂直滚动，但让水平滑动事件传递给JS处理 */
 }
 
 .question-wrapper {
