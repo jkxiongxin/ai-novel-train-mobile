@@ -1,5 +1,5 @@
 <template>
-  <div class="practice-hub-page">
+  <div class="practice-hub-page page-container">
     <van-nav-bar title="词汇练习" left-arrow @click-left="$router.back()">
       <template #right>
         <van-icon name="bar-chart-o" size="22" @click="goToStats" />
@@ -656,9 +656,9 @@ onMounted(async () => {
 
 <style scoped>
 .practice-hub-page {
-  min-height: 100vh;
   background-color: #f7f8fa;
   padding-bottom: 20px;
+  /* 继承 page-container 的滚动样式 */
 }
 
 /* 概览卡片 */

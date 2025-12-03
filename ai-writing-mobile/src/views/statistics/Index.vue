@@ -1,5 +1,5 @@
 <template>
-  <div class="statistics-page">
+  <div class="statistics-page page-container">
     <van-nav-bar title="数据统计" fixed placeholder />
 
     <div class="statistics-content">
@@ -739,7 +739,6 @@ onMounted(async () => {
 
 <style scoped>
 .statistics-page {
-  min-height: 100vh;
   background-color: #f7f8fa;
   padding-bottom: 80px;
 }

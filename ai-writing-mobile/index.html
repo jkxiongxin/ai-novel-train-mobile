@@ -7,6 +7,18 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <title>AI写作训练</title>
+    <style>
+      /* 禁用全局下拉弹性效果 */
+      html, body {
+        overscroll-behavior-y: none;
+        -webkit-overflow-scrolling: touch;
+        position: fixed;
+        overflow: hidden;
+        width: 100%;
+        height: 100%;
+        touch-action: pan-y;
+      }
+    </style>
   </head>
   <body>
     <div id="app"></div>

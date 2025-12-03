@@ -1,5 +1,5 @@
 <template>
-  <div class="practice-page">
+  <div class="practice-page page-container">
     <van-nav-bar title="写作练习" left-arrow @click-left="onClickLeft" fixed placeholder />
 
     <div class="practice-content">
@@ -298,7 +298,6 @@ onMounted(() => {
 
 <style scoped>
 .practice-page {
-  min-height: 100vh;
   background-color: #f7f8fa;
   padding-bottom: 20px;
 }

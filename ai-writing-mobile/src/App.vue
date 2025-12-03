@@ -206,40 +206,43 @@ onUnmounted(() => {
   box-sizing: border-box;
 }
 
-html, body, #app {
+html, body {
   width: 100%;
   height: 100%;
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   background-color: #f7f8fa;
-  /* 禁用下拉弹性滚动 */
+  /* 核心:禁用所有下拉弹性滚动 */
   overscroll-behavior: none;
-  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: none;
+  position: fixed;
+  overflow: hidden;
+  touch-action: pan-y;
 }
 
-/* 禁用body的下拉弹性滚动 */
-body {
-  position: fixed;
+/* #app不滚动,作为固定布局容器 */
+#app {
+  position: absolute;
+  top: 0;
+  left: 0;
   width: 100%;
   height: 100%;
-  overflow: hidden;
-}
-
-/* 为页面容器启用滚动 */
-#app {
-  position: relative;
-  height: 100%;
-  overflow-y: auto;
-  overflow-x: hidden;
-  -webkit-overflow-scrolling: touch;
-}
-
-#app {
+  overflow: hidden; /* 关键:禁止app本身滚动 */
   /* 适配安全区域（刘海屏、药丸屏） */
   padding-top: env(safe-area-inset-top);
   padding-left: env(safe-area-inset-left);
   padding-right: env(safe-area-inset-right);
+}
+
+/* 页面容器统一样式 - 每个页面独立滚动 */
+.page-container {
+  width: 100%;
+  height: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: none; /* 禁用下拉弹性 */
 }
 
 /* Vant 主题色定制 */

@@ -1,5 +1,5 @@
 <template>
-  <div class="vocabulary-page">
+  <div class="vocabulary-page page-container">
     <van-nav-bar title="词汇库" fixed placeholder>
       <template #right>
         <van-icon name="notes-o" size="22" @click="goToPractice" />
@@ -894,7 +894,6 @@ const playPronunciation = async (pronunciation) => {
 
 <style scoped>
 .vocabulary-page {
-  min-height: 100vh;
   background-color: #f7f8fa;
   padding-bottom: 80px;
 }

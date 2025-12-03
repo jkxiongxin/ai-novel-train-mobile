@@ -1,5 +1,5 @@
 <template>
-  <div class="home-page">
+  <div class="home-page page-container">
     <!-- 顶部标题 -->
     <van-nav-bar title="AI写作训练" fixed placeholder />
 
@@ -343,7 +343,6 @@ onMounted(() => {
 
 <style scoped>
 .home-page {
-  min-height: 100vh;
   background-color: #f7f8fa;
   padding-bottom: 70px;
 }

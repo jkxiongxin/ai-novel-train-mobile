@@ -1,5 +1,5 @@
 <template>
-  <div class="profile-page">
+  <div class="profile-page page-container">
     <van-nav-bar title="我的" fixed placeholder />
 
     <div class="profile-content">
@@ -27,7 +27,6 @@ const goToSettings = () => {
 
 <style scoped>
 .profile-page {
-  min-height: 100vh;
   background-color: #f7f8fa;
 }
 
