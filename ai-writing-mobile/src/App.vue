@@ -1,7 +1,7 @@
 <template>
   <div id="app">
     <router-view v-slot="{ Component }">
-      <keep-alive :include="['Home', 'Practice', 'Vocabulary', 'Statistics', 'Profile']">
+      <keep-alive :include="['Home', 'Practice', 'Vocabulary', 'Knowledge', 'Statistics', 'Profile']">
         <component :is="Component" />
       </keep-alive>
     </router-view>
@@ -20,11 +20,11 @@
       <van-tabbar-item name="practice" icon="edit" to="/practice">
         练习
       </van-tabbar-item>
+      <van-tabbar-item name="knowledge" icon="bookmark-o" to="/knowledge">
+        知识点
+      </van-tabbar-item>
       <van-tabbar-item name="vocabulary" icon="orders-o" to="/vocabulary">
         词汇
-      </van-tabbar-item>
-      <van-tabbar-item name="statistics" icon="bar-chart-o" to="/statistics">
-        统计
       </van-tabbar-item>
       <van-tabbar-item name="profile" icon="user-o" to="/profile">
         我的
@@ -39,6 +39,7 @@ import { useRouter, useRoute } from 'vue-router'
 import { useAppStore } from '@/stores/app'
 import { useAIConfigStore } from '@/stores/aiConfig'
 import { useVocabularyStore } from '@/stores/vocabulary'
+import { useKnowledgeStore } from '@/stores/knowledge'
 import { StatusBar, Style } from '@capacitor/status-bar'
 import { App } from '@capacitor/app'
 import { Capacitor } from '@capacitor/core'
@@ -49,6 +50,7 @@ const route = useRoute()
 const appStore = useAppStore()
 const aiConfigStore = useAIConfigStore()
 const vocabularyStore = useVocabularyStore()
+const knowledgeStore = useKnowledgeStore()
 
 // 当前激活的标签
 const activeTab = ref('home')
@@ -91,6 +93,8 @@ watch(() => route.path, (newPath) => {
     activeTab.value = 'home'
   } else if (newPath.startsWith('/practice')) {
     activeTab.value = 'practice'
+  } else if (newPath.startsWith('/knowledge')) {
+    activeTab.value = 'knowledge'
   } else if (newPath.startsWith('/vocabulary')) {
     activeTab.value = 'vocabulary'
   } else if (newPath.startsWith('/statistics')) {
@@ -112,7 +116,8 @@ const initializeApp = async () => {
     await Promise.all([
       aiConfigStore.loadConfigs(),
       aiConfigStore.loadFeatureConfigMap(),
-      vocabularyStore.init()
+      vocabularyStore.init(),
+      knowledgeStore.loadData()
     ])
     
     // 如果没有AI配置，创建一个默认配置

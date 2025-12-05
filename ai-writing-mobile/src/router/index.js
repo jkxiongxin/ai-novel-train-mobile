@@ -108,6 +108,43 @@ const routes = [
     name: 'AIConfigEdit',
     component: () => import('@/views/settings/AIConfigEdit.vue'),
     meta: { title: 'AI 配置', showTabbar: false }
+  },
+  // 知识点/技巧学习模块
+  {
+    path: '/knowledge',
+    name: 'Knowledge',
+    component: () => import('@/views/knowledge/Index.vue'),
+    meta: { title: '知识点学习', showTabbar: true }
+  },
+  {
+    path: '/knowledge/detail/:id',
+    name: 'KnowledgeDetail',
+    component: () => import('@/views/knowledge/Detail.vue'),
+    meta: { title: '知识点详情', showTabbar: false }
+  },
+  {
+    path: '/knowledge/add',
+    name: 'KnowledgeAdd',
+    component: () => import('@/views/knowledge/Add.vue'),
+    meta: { title: '添加知识点', showTabbar: false }
+  },
+  {
+    path: '/knowledge/practice-select/:id',
+    name: 'KnowledgePracticeSelect',
+    component: () => import('@/views/knowledge/PracticeSelect.vue'),
+    meta: { title: '选择练习', showTabbar: false }
+  },
+  {
+    path: '/knowledge/practice/:id',
+    name: 'KnowledgePractice',
+    component: () => import('@/views/knowledge/Practice.vue'),
+    meta: { title: '练习', showTabbar: false }
+  },
+  {
+    path: '/knowledge/result/:id',
+    name: 'KnowledgePracticeResult',
+    component: () => import('@/views/knowledge/PracticeResult.vue'),
+    meta: { title: '练习结果', showTabbar: false }
   }
 ]
 

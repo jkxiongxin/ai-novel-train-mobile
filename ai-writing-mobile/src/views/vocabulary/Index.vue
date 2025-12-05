@@ -895,7 +895,7 @@ const playPronunciation = async (pronunciation) => {
 <style scoped>
 .vocabulary-page {
   background-color: #f7f8fa;
-  padding-bottom: 80px;
+  padding-bottom: calc(80px + env(safe-area-inset-bottom));
 }
 
 .tab-content {

@@ -91,6 +91,24 @@
         </van-cell>
       </div>
 
+      <!-- 知识点学习入口 -->
+      <div class="knowledge-entry">
+        <van-cell
+          title="知识点学习"
+          icon="bookmark-o"
+          is-link
+          @click="goToKnowledge"
+          center
+        >
+          <template #label>
+            <span style="color: #969799;">系统学习小说创作技巧和知识点</span>
+          </template>
+          <template #right-icon>
+            <van-icon name="arrow" color="#667eea" />
+          </template>
+        </van-cell>
+      </div>
+
       <!-- 题库管理入口 -->
       <div class="question-bank-entry">
         <van-cell
@@ -276,6 +294,11 @@ const goToFreewrite = () => {
   router.push({ name: 'FreePractice' })
 }
 
+// 跳转知识点学习
+const goToKnowledge = () => {
+  router.push('/knowledge')
+}
+
 // 跳转题库
 const goToQuestionBank = () => {
   router.push('/practice/questions')
@@ -406,7 +429,8 @@ onMounted(() => {
 }
 
 .freewrite-entry,
-.question-bank-entry {
+.question-bank-entry,
+.knowledge-entry {
   background: white;
   border-radius: 12px;
   margin-bottom: 16px;
